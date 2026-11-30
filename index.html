@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Live Note Detector</title>
+<style>
+:root{--bg:#f7f7f5;--card:#ffffff;--fg:#1b1b19;--fg2:#55544f;--mut:#8b8a84;--line:#e2e1db;--line2:#c8c7bf;--ok:#1a8a3a;--bad:#c0392b;--acc:#2a78d6;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#141413;--card:#1d1d1b;--fg:#f0efec;--fg2:#c3c2b7;--mut:#8b8a84;--line:#2e2e2b;--line2:#45443f;--ok:#4cc46d;--bad:#ef6b5e;--acc:#4a93ec;color-scheme:dark}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:980px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:22px;font-weight:600;margin:0 0 4px}
+.sub{color:var(--fg2);font-size:14px;margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.r{display:flex;align-items:center;gap:10px;margin:0 0 10px;flex-wrap:wrap}
+.r label{font-size:13px;color:var(--fg2);min-width:150px}
+.v{font-size:13px;font-weight:600;min-width:80px;font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;min-width:140px;accent-color:var(--acc)}
+button,select{font:inherit;font-size:14px;padding:6px 12px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--fg);cursor:pointer}
+button.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;padding:6px 14px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.err{font-size:13px;color:var(--bad)}
+.cap{font-size:13px;color:var(--fg2);margin:4px 0 4px}
+svg text{font-size:11px;fill:var(--mut);font-family:inherit}
+svg text.lb{fill:var(--fg2);font-size:12px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+th{font-weight:600;color:var(--fg2);font-size:13px}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.big{font-family:Georgia,"Times New Roman",serif;font-size:56px;line-height:1.05;font-variant-numeric:tabular-nums;word-spacing:6px}
+.chord{font-size:18px;font-weight:600;margin-top:6px;min-height:1.4em}
+.top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:16px;align-items:center}
+@media (max-width:640px){.top{grid-template-columns:1fr}.r label{min-width:0;width:100%}.big{font-size:44px}}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden;flex:1;min-width:120px;position:relative}
+.meter i{display:block;height:100%;width:0;background:var(--acc)}
+.meter b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--bad)}
+.hint{font-size:13px;color:var(--fg2);margin:8px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Live Note Detector</h1>
+<p class="sub">Single-note mode compares three pitch methods. Chord mode finds several notes per frame by iterative harmonic matching and subtraction.</p>
+
+<div class="card">
+<div class="r"><label>Mode</label><div class="seg" role="group" aria-label="Detection mode"><button id="mSingle" aria-pressed="false">Single note</button><button id="mChord" aria-pressed="true">Chords</button></div></div>
+<div class="r"><label for="src">Source</label>
+<select id="src"><option value="mic">Microphone</option><option value="file">Audio file</option><option value="syn">Synthetic instrument</option></select>
+<button id="run" class="primary">Start</button>
+<span id="err" class="err"></span></div>
+<div class="r" id="filerow" hidden><label for="file">Audio file</label><input type="file" id="file" accept="audio/*"></div>
+<div id="microw">
+<div class="r"><label>Input level</label><div class="meter"><i id="lvl"></i><b id="gate"></b></div><span class="v" id="lvlv">—</span></div>
+<div class="r"><label for="sens">Silence gate</label><input type="range" id="sens" min="0.001" max="0.05" step="0.001" value="0.008"><span class="v" id="sensv"></span></div>
+</div>
+<div id="synrow" hidden>
+<div class="r"><label for="chordsel">Synthetic chord</label><select id="chordsel">
+<option value="">Single note (slider below)</option>
+<option value="60,64,67" selected>C major: C4 E4 G4</option>
+<option value="57,60,64">A minor: A3 C4 E4</option>
+<option value="55,59,62,65">G7: G3 B3 D4 F4</option>
+<option value="48,55,64">Open C: C3 G3 E4</option>
+<option value="40,47">E5 power chord: E2 B2</option>
+<option value="60,72">Octave: C4 C5 (hard case)</option>
+</select></div>
+<div class="r"><label for="note">Note played</label><input type="range" id="note" min="40" max="84" step="1" value="60"><span class="v" id="notev"></span></div>
+<div class="r"><label for="fund">Fundamental strength</label><input type="range" id="fund" min="0.05" max="1" step="0.05" value="0.8"><span class="v" id="fundv"></span></div>
+<div class="r"><label for="noise">Noise</label><input type="range" id="noise" min="0" max="1" step="0.05" value="0.1"><span class="v" id="noisev"></span></div>
+</div>
+<div class="r"><label for="win">Window length N</label><select id="win"><option>1024</option><option>2048</option><option>4096</option><option selected>8192</option></select><span class="v" id="lat" style="min-width:230px"></span></div>
+<div class="r" id="disprow"><label for="disp">Display method</label><select id="disp"><option value="2">Autocorrelation</option><option value="1">Harmonic product spectrum</option><option value="0">FFT peak-picking</option></select></div>
+<div class="r" id="maxrow"><label for="maxn">Max notes per frame</label><input type="range" id="maxn" min="2" max="6" step="1" value="4"><span class="v" id="maxnv"></span></div>
+<div class="r" id="relrow"><label for="rel">Note threshold</label><input type="range" id="rel" min="0.1" max="0.6" step="0.05" value="0.3"><span class="v" id="relv"></span></div>
+<div class="r"><label for="range">Pitch search range</label><select id="range"><option value="55,1600" selected>55–1600 Hz (most instruments)</option><option value="70,1100">70–1100 Hz (voice, guitar)</option><option value="27,4200">27–4200 Hz (full piano)</option></select>
+<label style="min-width:0;width:auto"><input type="checkbox" id="stab" checked> Stabilize</label></div>
+<p class="hint" id="modehint"></p>
+</div>
+
+<div class="card">
+<div class="top">
+<div><div class="big" id="bignote">—</div><div class="chord" id="chordname"></div><div style="font-size:14px;color:var(--fg2);margin-top:4px" id="bigsub">Press Start</div>
+<svg viewBox="0 0 240 28" width="100%" style="max-width:280px;margin-top:10px" id="cents" role="img" aria-label="Tuning meter in cents"></svg></div>
+<svg id="staff" viewBox="0 0 360 170" width="100%" role="img" aria-label="Detected notes on a grand staff"></svg>
+</div>
+<table style="margin-top:12px"><thead id="th"></thead><tbody id="tb"></tbody></table>
+</div>
+
+<div class="card">
+<div class="cap" id="speccap">Spectrum of the current frame (Hann window)</div>
+<svg id="spec" viewBox="0 0 680 160" width="100%" role="img" aria-label="Magnitude spectrum"></svg>
+<div class="cap" style="margin-top:10px">Piano roll: detected notes over the last 8 s<span id="rolllg"></span></div>
+<svg id="roll" viewBox="0 0 680 140" width="100%" role="img" aria-label="Piano roll of detected notes"></svg>
+<p class="hint">Use a window of 8192 for chords, so neighbouring semitones fall in different FFT bins. Two notes an octave apart share most harmonics, so the upper one is often missed; that is a real limit of this method.</p>
+</div>
+</main>
+<script src="dsp.js"></script>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
+const COL=['#2a78d6','#eb6834','#1baf7a'],NAMES=['FFT peak-picking','Harmonic product spectrum','Autocorrelation'];
+const NCOL=['#2a78d6','#eb6834','#1baf7a','#c98500','#d55181','#6250d6'];
+let mode='chord';
+function mk(s,t,a,txt){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;s.appendChild(e);return e;}
+function range(){return $('range').value.split(',').map(Number);}
+
+
+let running=false,timer=null,t=0,actx=null,stream=null,srcNode=null,analyser=null,buf=null,fileBuf=null,truth=[60],hist=[],medBuf=[],chordHist=[];
+function synthFrame(N,fs,ms){return synthTone(ms,N,fs,{fund:+$('fund').value,noise:+$('noise').value,t0:t});}
+function ctx(){if(!actx){const C=window.AudioContext||window.webkitAudioContext;actx=new C();}if(actx.state==='suspended')actx.resume();return actx;}
+function mkAnalyser(){analyser=actx.createAnalyser();analyser.fftSize=16384;analyser.smoothingTimeConstant=0;buf=new Float32Array(analyser.fftSize);}
+async function startMic(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('err').textContent="This browser can't access the microphone from this page. Open it in Chrome, Edge or Firefox, or serve it from localhost.";return false;}
+ try{ctx();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  srcNode=actx.createMediaStreamSource(stream);mkAnalyser();srcNode.connect(analyser);$('err').textContent='';return true;}
+ catch(e){$('err').textContent=e&&e.name==='NotAllowedError'?'Microphone access was blocked. Allow it in the browser’s site settings, then press Start again.':'Could not open the microphone ('+(e&&e.name||'error')+').';return false;}}
+async function startFile(){if(!fileBuf){$('err').textContent='Choose an audio file first.';return false;}
+ ctx();mkAnalyser();srcNode=actx.createBufferSource();srcNode.buffer=fileBuf;srcNode.connect(analyser);analyser.connect(actx.destination);srcNode.onended=()=>{if(running)stop();};srcNode.start();$('err').textContent='';return true;}
+function stopAudio(){if(stream){stream.getTracks().forEach(tr=>tr.stop());stream=null;}if(srcNode){try{srcNode.stop&&srcNode.stop();}catch(e){}try{srcNode.disconnect();}catch(e){}srcNode=null;}if(analyser){try{analyser.disconnect();}catch(e){}analyser=null;}}
+function synthTruth(){const c=$('chordsel').value;return c?c.split(',').map(Number):[+$('note').value];}
+function step(){const N=+$('win').value,src=$('src').value;let x,fs;
+ if(src==='syn'){fs=44100;truth=synthTruth();x=synthFrame(N,fs,truth);t+=0.05;}
+ else{if(!analyser)return;fs=actx.sampleRate;analyser.getFloatTimeDomainData(buf);x=buf.subarray(buf.length-N);}
+ const S=spectrum(x);const src2=src;
+ if(mode==='single')renderSingle(x,fs,S,src2);else renderChord(fs,N,S,src2);}
+function level(S,src){const gate=src==='syn'?0.003:+$('sens').value;$('lvl').style.width=Math.min(100,S.rms/0.1*100)+'%';$('lvlv').textContent=(20*Math.log10(S.rms+1e-9)).toFixed(0)+' dBFS';$('gate').style.left=Math.min(100,gate/0.1*100)+'%';return S.rms<gate;}
+function setHead(cols){const th=$('th');th.textContent='';const tr=document.createElement('tr');cols.forEach(c=>{const e=document.createElement('th');e.textContent=c;tr.appendChild(e);});th.appendChild(tr);}
+function row(cells,sw){const tr=document.createElement('tr');cells.forEach((v,i)=>{const td=document.createElement('td');if(i===0&&sw){const s=document.createElement('span');s.className='sw';s.style.background=sw;td.appendChild(s);}
+ if(v&&typeof v==='object'){td.textContent=v.t;td.style.color=v.c;}else td.textContent=v;tr.appendChild(td);});$('tb').appendChild(tr);}
+function renderSingle(x,fs,S,src){const silent=level(S,src),A=analyseSingle(x,fs,S,range()),di=+$('disp').value;
+ let fd=A.f[di];if(di===2&&!A.acOk)fd=NaN;const mm=isFinite(fd)?f2m(fd):NaN;
+ if(!silent&&isFinite(mm)){medBuf.push(mm);if(medBuf.length>5)medBuf.shift();}else medBuf=[];
+ const md=$('stab').checked&&medBuf.length?[...medBuf].sort((a,b)=>a-b)[Math.floor(medBuf.length/2)]:mm;
+ const shown=silent||!isFinite(md)?null:md;
+ $('bignote').textContent=shown===null?'—':nm(Math.round(shown));$('chordname').textContent='';
+ $('bigsub').textContent=shown===null?(silent?'Listening… (below the silence gate)':'No stable pitch'):`${m2f(shown).toFixed(1)} Hz · ${NAMES[di]}`;
+ drawCents(shown);drawStaff(shown===null?[]:[Math.round(shown)],src==='syn'?truth:[],[COL[di]]);
+ $('tb').textContent='';const syn=src==='syn';setHead(syn?['Method','f₀ (Hz)','Note','Cents','Correct?']:['Method','f₀ (Hz)','Note','Cents']);
+ A.f.forEach((f,i)=>{const ok=isFinite(f)&&!(i===2&&!A.acOk)&&!silent,m=ok?f2m(f):NaN,rm=Math.round(m),c=(m-rm)*100;const cells=[NAMES[i],ok?f.toFixed(1):'—',ok?nm(rm):'—',ok?(c>=0?'+':'−')+Math.abs(c).toFixed(0):'—'];
+  if(syn){const right=ok&&truth.includes(rm);cells.push(!ok?'—':{t:right?'yes':(truth.some(tm=>Math.abs(rm-tm)%12===0)?'octave error':'no'),c:right?'var(--ok)':'var(--bad)'});}row(cells,COL[i]);});
+ const marks=silent?[]:A.f.map((f,i)=>({f,c:COL[i],dash:i===0?'':i===1?'5 3':'2 3',ok:isFinite(f)&&!(i===2&&!A.acOk)})).filter(m=>m.ok);
+ drawSpec(S.mag,fs,x.length,marks,false);pushHist(shown===null?[]:[Math.round(shown)],src);}
+function renderChord(fs,N,S,src){const silent=level(S,src);let notes=silent?[]:analyseChord(fs,N,S.mag,{range:range(),maxN:+$('maxn').value,rel:+$('rel').value});
+ chordHist.push(notes.map(n=>n.m));if(chordHist.length>5)chordHist.shift();
+ let shownMs=notes.map(n=>n.m);
+ if($('stab').checked){const cnt={};chordHist.forEach(s=>s.forEach(m=>cnt[m]=(cnt[m]||0)+1));shownMs=Object.keys(cnt).map(Number).filter(m=>cnt[m]>=3);}
+ shownMs.sort((a,b)=>a-b);
+ const byM={};notes.forEach(n=>byM[n.m]=n);
+ $('bignote').textContent=shownMs.length?shownMs.map(nm).join(' '):'—';
+ $('chordname').textContent=chordName(shownMs);
+ $('bigsub').textContent=silent?'Listening… (below the silence gate)':shownMs.length?`${shownMs.length} note${shownMs.length>1?'s':''} · harmonic matching with subtraction`:'No stable notes';
+ drawCents(null,true);
+ const colorOf=m=>NCOL[shownMs.indexOf(m)%NCOL.length];
+ drawStaff(shownMs,src==='syn'?truth:[],shownMs.map(colorOf));
+ $('tb').textContent='';const syn=src==='syn';setHead(syn?['Note','f₀ (Hz)','Cents','Strength','In the chord?']:['Note','f₀ (Hz)','Cents','Strength']);
+ shownMs.forEach(m=>{const n=byM[m];const c=n?(f2m(n.f)-m)*100:NaN;const cells=[nm(m),n?n.f.toFixed(1):'(held)',n?(c>=0?'+':'−')+Math.abs(c).toFixed(0):'—',n?(n.s*100).toFixed(0)+'%':'—'];
+  if(syn)cells.push({t:truth.includes(m)?'yes':(truth.some(tm=>Math.abs(m-tm)%12===0)?'octave error':'extra note'),c:truth.includes(m)?'var(--ok)':'var(--bad)'});row(cells,colorOf(m));});
+ if(syn)truth.filter(m=>!shownMs.includes(m)).forEach(m=>row([nm(m),'—','—','—',{t:'missed',c:'var(--bad)'}],'var(--mut)'));
+ const marks=shownMs.filter(m=>byM[m]).map(m=>({f:byM[m].f,c:colorOf(m),dash:'',harm:true}));
+ drawSpec(S.mag,fs,N,marks,true);pushHist(shownMs,src);}
+function pushHist(ms,src){hist.push({t:performance.now(),ms,tr:src==='syn'?truth.slice():[]});const cut=performance.now()-8000;while(hist.length&&hist[0].t<cut)hist.shift();drawRoll();}
+function drawCents(m,off){const s=$('cents');s.textContent='';s.style.display=off?'none':'';if(off)return;mk(s,'line',{x1:20,x2:220,y1:13,y2:13,style:'stroke:var(--line2)'});
+ [-50,0,50].forEach(c=>{const x=120+c*2;mk(s,'line',{x1:x,x2:x,y1:6,y2:20,style:'stroke:var(--line2)'});mk(s,'text',{x,y:27,'text-anchor':'middle'},c===0?'0':(c>0?'+':'−')+'50¢');});
+ if(m!==null){const c=(m-Math.round(m))*100;mk(s,'circle',{cx:120+c*2,cy:13,r:5,fill:Math.abs(c)<10?'#1baf7a':'#eb6834'});}}
+const STEP=[0,0,1,1,2,3,3,4,4,5,5,6],SHARP=[0,1,0,1,0,0,1,0,1,0,1,0];
+function dstep(m){const o=Math.floor(m/12)-1,p=((m%12)+12)%12;return o*7+STEP[p];}
+function drawStaff(ms,trueMs,cols){const s=$('staff');s.textContent='';const y0=60,Y=st=>y0-(st-30)*5;
+ [30,32,34,36,38,18,20,22,24,26].forEach(st=>mk(s,'line',{x1:64,x2:340,y1:Y(st),y2:Y(st),style:'stroke:var(--fg2)','stroke-width':1}));
+ mk(s,'text',{x:24,y:Y(34)+4,class:'lb'},'treble');mk(s,'text',{x:24,y:Y(22)+4,class:'lb'},'bass');
+ function chord(list,x,colors,hollow){const items=list.map((m,i)=>({m,st:Math.max(4,Math.min(52,dstep(m))),c:colors[i]||colors[0]})).sort((a,b)=>a.st-b.st);
+  let prev=-99,shift=false;items.forEach(it=>{shift=(it.st-prev===1)?!shift:false;prev=it.st;it.x=x+(shift?13:0);});
+  const lo=Math.min(...items.map(i=>i.st)),hi=Math.max(...items.map(i=>i.st)),led=new Set();
+  items.forEach(it=>{if(it.st===28)led.add(28);for(let l=16;l>=it.st;l-=2)led.add(l);for(let l=40;l<=it.st;l+=2)led.add(l);});
+  led.forEach(l=>mk(s,'line',{x1:x-11,x2:x+24,y1:Y(l),y2:Y(l),style:'stroke:var(--fg2)'}));
+  let acc=0;items.forEach(it=>{const y=Y(it.st);mk(s,'ellipse',{cx:it.x,cy:y,rx:6.5,ry:4.6,transform:`rotate(-20 ${it.x} ${y})`,fill:hollow?'none':it.c,stroke:it.c,'stroke-width':1.6});
+   if(SHARP[((it.m%12)+12)%12]){mk(s,'text',{x:x-20-(acc%2)*10,y:y+5,style:`fill:${it.c};font-size:14px`},'♯');acc++;}});}
+ if(trueMs.length){chord(trueMs,140,['var(--mut)'],true);mk(s,'text',{x:146,y:166,'text-anchor':'middle'},'played');}
+ if(ms.length){chord(ms,250,cols,false);mk(s,'text',{x:256,y:166,'text-anchor':'middle'},'detected');}}
+function drawSpec(mag,fs,N,marks,harm){const s=$('spec');s.textContent='';const L=40,R=10,B=136,T=10,FM=Math.min(2000,range()[1]+400);
+ const X=f=>L+f/FM*(680-L-R),Y=db=>T+(-db)/80*(B-T);
+ mk(s,'line',{x1:L,x2:680-R,y1:B,y2:B,style:'stroke:var(--line2)'});
+ const stepF=FM>1500?400:200;for(let f=0;f<=FM;f+=stepF)mk(s,'text',{x:X(f),y:152,'text-anchor':f+stepF>FM?'end':'middle'},f+' Hz');
+ [0,-40,-80].forEach(d=>mk(s,'text',{x:L-4,y:Y(d)+4,'text-anchor':'end'},d+' dB'));
+ const kmax=Math.min(mag.length-1,Math.floor(FM*N/fs));let mx=1e-12;for(let k=1;k<=kmax;k++)mx=Math.max(mx,mag[k]);
+ marks.forEach(mm=>{if(!(mm.f<FM))return;if(harm){for(let h=2;h*mm.f<FM;h++){const x=X(h*mm.f);mk(s,'line',{x1:x,x2:x,y1:B-14,y2:B,stroke:mm.c,'stroke-width':2,opacity:0.8});}}
+  const x=X(mm.f);mk(s,'line',{x1:x,x2:x,y1:T,y2:B,stroke:mm.c,'stroke-width':2,'stroke-dasharray':mm.dash});});
+ let d='';for(let k=0;k<=kmax;k++){const db=Math.max(-80,20*Math.log10(mag[k]/mx+1e-12));d+=(k?'L':'M')+X(k*fs/N).toFixed(1)+','+Y(db).toFixed(1);}
+ mk(s,'path',{d,fill:'none',style:'stroke:var(--fg2)','stroke-width':1.2,'stroke-linejoin':'round'});
+ mk(s,'text',{x:680-R,y:T+10,'text-anchor':'end'},`Δf = ${(fs/N).toFixed(1)} Hz per bin`);
+ $('speccap').textContent=harm?'Spectrum of the current frame. Tall lines mark each detected fundamental; short ticks mark its harmonics':'Spectrum of the current frame (Hann window), with each method’s estimate marked';}
+function drawRoll(){const s=$('roll');s.textContent='';const L=40,R=10,T=8,B=126,lo=28,hi=96,now=performance.now();
+ const X=tt=>L+(1-(now-tt)/8000)*(680-L-R),Y=m=>B-(m-lo)/(hi-lo)*(B-T);
+ [36,48,60,72,84].forEach(m=>{mk(s,'line',{x1:L,x2:680-R,y1:Y(m),y2:Y(m),style:'stroke:var(--line)'});mk(s,'text',{x:L-4,y:Y(m)+4,'text-anchor':'end'},nm(m));});
+ const c=mode==='single'?COL[+$('disp').value]:'#2a78d6';
+ hist.forEach(h=>{h.tr.forEach(m=>mk(s,'rect',{x:X(h.t)-2,y:Y(m)-2,width:4,height:4,style:'fill:var(--mut)',opacity:0.5}));
+  h.ms.forEach(m=>{const r=Math.max(lo,Math.min(hi,m));mk(s,'rect',{x:X(h.t)-2,y:Y(r)-2.5,width:4,height:5,fill:c});});});
+ $('rolllg').textContent=$('src').value==='syn'?' (grey = played, blue = detected)':'';}
+function updLabels(){const m=+$('note').value,src=$('src').value;$('notev').textContent=`${nm(m)} · ${m2f(m).toFixed(1)} Hz`;$('fundv').textContent=(+$('fund').value).toFixed(2);$('noisev').textContent=(+$('noise').value).toFixed(2);$('sensv').textContent=(+$('sens').value).toFixed(3);
+ $('maxnv').textContent=$('maxn').value;$('relv').textContent=Math.round(+$('rel').value*100)+'% of strongest';
+ const N=+$('win').value,fs=src!=='syn'&&actx?actx.sampleRate:44100;$('lat').textContent=`window ${(N/fs*1000).toFixed(0)} ms · Δf = ${(fs/N).toFixed(1)} Hz`;
+ $('synrow').hidden=src!=='syn';$('microw').hidden=src==='syn';$('filerow').hidden=src!=='file';
+ const ch=mode==='chord';$('disprow').hidden=ch;$('maxrow').hidden=!ch;$('relrow').hidden=!ch;$('chordsel').parentElement.hidden=!ch;
+ $('note').parentElement.hidden=ch&&$('chordsel').value!=='';
+ $('mSingle').setAttribute('aria-pressed',!ch);$('mChord').setAttribute('aria-pressed',ch);
+ $('modehint').textContent=ch?'Chord mode: the strongest harmonic series is found, its harmonics are removed from the spectrum, and the search repeats. Stabilize keeps notes seen in 3 of the last 5 frames.':'Single-note mode: three pitch methods run side by side. Stabilize takes the median of the last 5 estimates.';}
+function setMode(m){mode=m;hist=[];medBuf=[];chordHist=[];if(m==='chord'&&+$('win').value<8192)$('win').value='8192';updLabels();if(!running)preview();}
+async function start(){const src=$('src').value;let ok=true;
+ if(src==='mic')ok=await startMic();else if(src==='file')ok=await startFile();
+ if(!ok)return;running=true;$('run').textContent='Stop';updLabels();timer=setInterval(step,50);}
+function stop(){running=false;clearInterval(timer);stopAudio();$('run').textContent='Start';}
+$('run').onclick=()=>running?stop():start();
+$('mSingle').onclick=()=>setMode('single');$('mChord').onclick=()=>setMode('chord');
+$('src').onchange=()=>{if(running)stop();hist=[];medBuf=[];chordHist=[];$('err').textContent='';updLabels();};
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{ctx();fileBuf=await actx.decodeAudioData(await f.arrayBuffer());$('err').textContent='';}catch(err){fileBuf=null;$('err').textContent="That file couldn't be decoded. Try WAV or MP3.";}};
+['note','fund','noise','win','sens','maxn','rel','chordsel'].forEach(i=>$(i).addEventListener('input',updLabels));
+function preview(){const N=+$('win').value;$('tb').textContent='';$('th').textContent='';drawStaff([],[],[]);drawCents(null,mode==='chord');
+ drawSpec(new Float64Array(N/2),44100,N,[],mode==='chord');hist=[];drawRoll();$('bignote').textContent='—';$('chordname').textContent='';$('bigsub').textContent='Press Start and play';}
+updLabels();preview();
+</script>
+</body>
+</html>

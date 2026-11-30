@@ -1,0 +1,7 @@
+.DS_Store
+node_modules/
+# keep large recordings out of git
+recordings/
+*.wav
+*.mp3
+*.m4a

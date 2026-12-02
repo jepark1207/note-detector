@@ -40,11 +40,32 @@ th{font-weight:600;color:var(--fg2);font-size:13px}
 .meter i{display:block;height:100%;width:0;background:var(--acc)}
 .meter b{position:absolute;top:-2px;bottom:-2px;width:2px;background:var(--bad)}
 .hint{font-size:13px;color:var(--fg2);margin:8px 0 0}
+/* Record & edit */
+:root{--cut:#eb6834}
+.tabs{margin:0 0 16px}
+.seg button[aria-selected=true]{background:var(--acc);color:#fff}
+button:disabled{opacity:.45;cursor:default}
+input[type=number]{font:inherit;font-size:14px;padding:5px 8px;border-radius:8px;border:1px solid var(--line2);background:var(--card);color:var(--fg);width:110px}
+.caprow{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;font-size:13px;color:var(--fg2);margin:4px 0}
+.lg{display:inline-flex;gap:14px;margin-left:auto;font-size:12px;color:var(--fg2)}
+.lg i{display:inline-block;width:12px;height:8px;border-radius:2px;margin-right:5px}
+.seg.sm button{padding:3px 10px;font-size:13px}
+.lg .scale{display:inline-block;width:96px;height:8px;border-radius:2px;margin:0 6px;vertical-align:-1px;border:1px solid var(--line)}
+.plot{position:relative}
+.plot svg{display:block;position:relative;z-index:1;touch-action:none;user-select:none;-webkit-user-select:none}
+.plot canvas{position:absolute;pointer-events:none}
+.tip{position:absolute;pointer-events:none;background:var(--card);border:1px solid var(--line2);border-radius:8px;padding:5px 8px;font-size:12px;line-height:1.35;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.12);transform:translate(-50%,calc(-100% - 12px));z-index:2}
+.tip.below{transform:translate(-50%,16px)}
+.tip b{display:block;font-size:13px;font-weight:600;color:var(--fg);font-variant-numeric:tabular-nums}
+.tip span{display:block;color:var(--fg2)}
 </style>
 </head>
 <body>
 <main>
 <h1>Live Note Detector</h1>
+<div class="tabs"><div class="seg" role="tablist" aria-label="Sections"><button role="tab" id="tabLive" aria-selected="true" aria-controls="liveView">Live detector</button><button role="tab" id="tabEdit" aria-selected="false" aria-controls="editView">Record &amp; edit</button></div></div>
+
+<section id="liveView" role="tabpanel" aria-labelledby="tabLive">
 <p class="sub">Single-note mode compares three pitch methods. Chord mode finds several notes per frame by iterative harmonic matching and subtraction.</p>
 
 <div class="card">
@@ -97,8 +118,52 @@ th{font-weight:600;color:var(--fg2);font-size:13px}
 <svg id="roll" viewBox="0 0 680 140" width="100%" role="img" aria-label="Piano roll of detected notes"></svg>
 <p class="hint">Use a window of 8192 for chords, so neighbouring semitones fall in different FFT bins. Two notes an octave apart share most harmonics, so the upper one is often missed; that is a real limit of this method.</p>
 </div>
+</section>
+
+<section id="editView" role="tabpanel" aria-labelledby="tabEdit" hidden>
+<p class="sub">Record or load a clip, see which frequencies it contains, and remove the ones you don't want. Every edit runs window → FFT → multiply by a mask → inverse FFT → overlap-add; the README derives the math.</p>
+
+<div class="card">
+<div class="r"><label>Audio</label><button id="eRec" class="primary">● Record</button><button id="eOpen">Open a file…</button><input type="file" id="eFile" accept="audio/*" hidden><button id="eDemo">Demo clip</button><span id="eErr" class="err"></span></div>
+<div class="r" id="eRecRow" hidden><label>Recording</label><div class="meter"><i id="eRecLvl"></i></div><span class="v" id="eRecT" style="min-width:110px"></span></div>
+<div class="caprow"><span id="eInfo">No audio yet</span><span class="lg"><span><i style="background:var(--line2)"></i>original</span><span><i style="background:var(--acc)"></i>edited</span></span></div>
+<div class="plot"><svg id="eWave" viewBox="0 0 680 92" width="100%" role="img" aria-label="Waveform of the original and edited clip. Click to move the playhead."></svg></div>
+<div class="r" style="margin-top:8px"><label>Listen to</label><div class="seg" id="eListen" role="group" aria-label="Signal to play"><button data-v="orig" aria-pressed="false">Original</button><button data-v="edit" aria-pressed="true">Edited</button><button data-v="removed" aria-pressed="false">Removed part</button></div>
+<button id="ePlay" class="primary" disabled>▶ Play</button><span class="v" id="ePos"></span><button id="eSave" disabled>Download edited WAV</button></div>
+<p class="hint" id="eStat"></p>
+</div>
+
+<div class="card">
+<div class="r"><label>Tool</label><div class="seg" id="eTool" role="group" aria-label="Selection tool"><button data-v="band" aria-pressed="true">Band</button><button data-v="note" aria-pressed="false">Note + harmonics</button></div></div>
+<div class="r"><label for="eHarm">Harmonics per note</label><input type="range" id="eHarm" min="1" max="20" step="1" value="10"><span class="v" id="eHarmV"></span></div>
+<div class="r"><label for="eCents">Width per harmonic</label><input type="range" id="eCents" min="10" max="100" step="5" value="30"><span class="v" id="eCentsV"></span></div>
+<div class="r"><label for="eTaper">Edge taper</label><input type="range" id="eTaper" min="0" max="100" step="1" value="10"><span class="v" id="eTaperV"></span></div>
+<div class="r"><label>Method</label><div class="seg" id="eMethod" role="group" aria-label="Transform used for editing"><button data-v="stft" aria-pressed="true">STFT (frames)</button><button data-v="fft" aria-pressed="false">One FFT of the whole clip</button></div></div>
+<div class="r"><label for="eN">Frame length N</label><select id="eN"><option>1024</option><option>2048</option><option selected>4096</option><option>8192</option></select><span class="v" id="eNV" style="min-width:230px"></span></div>
+<div class="r"><label for="eFmax">Show up to</label><select id="eFmax"><option value="2000">2 kHz</option><option value="5000" selected>5 kHz</option><option value="10000">10 kHz</option><option value="0">fs/2 (Nyquist)</option></select>
+<label style="min-width:0;width:auto"><input type="checkbox" id="eLog" checked> Log frequency axis</label></div>
+<p class="hint" id="eMethodHint"></p>
+</div>
+
+<div class="card">
+<div class="caprow"><span>Average spectrum, relative to the loudest bin</span><span class="v" id="eBusy" style="min-width:0"></span><span class="lg"><span><i style="background:var(--mut)"></i>original</span><span><i style="background:var(--acc)"></i>edited</span><span><i style="background:var(--cut);opacity:.45"></i>removed</span></span></div>
+<div class="plot" id="eSpecWrap"><svg id="eSpec" viewBox="0 0 680 196" width="100%" role="img" aria-label="Average magnitude spectrum. Drag to remove a band of frequencies, or click a peak to remove it."></svg><div class="tip" hidden></div></div>
+<div class="caprow" style="margin-top:12px"><span>Spectrogram</span><div class="seg sm" id="eSgShow" role="group" aria-label="Spectrogram of"><button data-v="orig" aria-pressed="false">Original</button><button data-v="edit" aria-pressed="true">Edited</button></div><span class="lg">−80 dB<i class="scale" id="eScale"></i>0 dB</span></div>
+<div class="plot" id="eSgWrap"><canvas id="eSgCanvas"></canvas><svg id="eSg" viewBox="0 0 680 226" width="100%" role="img" aria-label="Spectrogram, frequency in hertz against time. Drag a box to remove frequencies during part of the clip; click to move the playhead."></svg><div class="tip" hidden></div></div>
+<p class="hint" id="eHint"></p>
+</div>
+
+<div class="card">
+<div class="cap">Removed frequencies</div>
+<table><thead><tr><th>What</th><th>Frequencies</th><th>When</th><th></th></tr></thead><tbody id="eCuts"></tbody></table>
+<div class="r" style="margin-top:12px"><label>Remove by value</label><input type="number" id="eLo" min="0" step="1" placeholder="from (Hz)" aria-label="Band start in hertz"><input type="number" id="eHi" min="0" step="1" placeholder="to (Hz)" aria-label="Band end in hertz"><button id="eAddBand">Remove band</button>
+<select id="eNote" aria-label="Note to remove"></select><button id="eAddNote">Remove note</button><span id="eAddErr" class="err"></span></div>
+<div class="r"><label></label><button id="eUndo">Undo last</button><button id="eClear">Restore all</button></div>
+</div>
+</section>
 </main>
 <script src="dsp.js"></script>
+<script src="spectral.js"></script>
 <script>
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 const COL=['#2a78d6','#eb6834','#1baf7a'],NAMES=['FFT peak-picking','Harmonic product spectrum','Autocorrelation'];
@@ -219,6 +284,15 @@ $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{ctx();fi
 function preview(){const N=+$('win').value;$('tb').textContent='';$('th').textContent='';drawStaff([],[],[]);drawCents(null,mode==='chord');
  drawSpec(new Float64Array(N/2),44100,N,[],mode==='chord');hist=[];drawRoll();$('bignote').textContent='—';$('chordname').textContent='';$('bigsub').textContent='Press Start and play';}
 updLabels();preview();
+
+// Tabs: "Live detector" and "Record & edit" (#edit in the URL). Leaving a tab stops its audio.
+function showTab(edit){$('liveView').hidden=edit;$('editView').hidden=!edit;
+ $('tabLive').setAttribute('aria-selected',!edit);$('tabEdit').setAttribute('aria-selected',edit);
+ if(edit){if(running)stop();window.editorView&&editorView.show();}else window.editorView&&editorView.hide();}
+$('tabLive').onclick=()=>{history.replaceState(null,'',location.pathname+location.search);showTab(false);};
+$('tabEdit').onclick=()=>{history.replaceState(null,'','#edit');showTab(true);};
+document.addEventListener('DOMContentLoaded',()=>showTab(location.hash==='#edit'));
 </script>
+<script src="editor.js"></script>
 </body>
 </html>

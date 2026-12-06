@@ -1,6 +1,6 @@
 # Live Note Detector
 
-A browser app that listens through the microphone and shows the notes being played in real time on a staff, single notes and chords alike. Press **Record** and it writes what you play as sheet music and shows the recording's frequencies. You can then remove frequencies, or whole notes, and the sheet music is written again from what is left. A second tab, **Record & edit**, records a clip, shows its spectrum and removes the frequencies you choose. It's a final project for Signals and Systems 1, so all of the signal processing is written from scratch: the FFT, windowing, the harmonic product spectrum, autocorrelation, polyphonic note detection and short-time Fourier transform editing.
+A browser app that listens through the microphone and shows the notes being played in real time on a staff, single notes and chords alike. Press **Record** and it writes what you play as sheet music and shows the recording's frequencies. You can play the sheet music back on a synthesized piano, and remove frequencies, or whole notes, so that the sheet music is written again from what is left. It's a final project for Signals and Systems 1, so all of the signal processing is written from scratch: the FFT, windowing, the harmonic product spectrum, autocorrelation, polyphonic note detection and short-time Fourier transform editing.
 
 ## Run it
 
@@ -13,8 +13,6 @@ There's nothing to install. Choose one of these:
 | Open the file | Double-click `index.html` | Usually in Chrome, Edge and Firefox; Safari may block it |
 
 Press **Start listening** and allow microphone access. To try it without a microphone, choose **Demo melody** (or **Audio file**) as the source.
-
-Open the **Record & edit** tab (or add `#edit` to the URL) to edit a recording; see [Record & edit](#record--edit) below.
 
 ## How it works
 
@@ -127,6 +125,17 @@ A length in sixteenths that isn't one note value is split into values tied toget
 
 A note's place on the staff counts lines and spaces: 7 steps per octave, so C4 = 28. The treble lines are E4 to F5 and the bass lines are G2 to A3. Black keys are written as the white key below with a sharp.
 
+#### 7. Playing it back
+
+**▶ Play sheet music** plays the written score, not the recording, on a synthesized piano, and a band moves along the notes as they play. A piano string sounds a set of harmonics that fade, the high ones fastest, until the damper stops them when the key is let go. So each note is:
+
+- two oscillators with piano-like harmonics, 1.5 cents apart, like the strings one hammer hits;
+- a low-pass filter that starts bright and closes as the note fades;
+- a volume that fades faster for high notes than for low ones, as on a real piano, and stops where the written note ends;
+- a 40 ms burst of filtered noise for the hammer.
+
+A tied note is played once, for its whole length (`scoreNotes` in `score.js`).
+
 #### Limits
 
 - **Tempo.** The tempo is fixed at 60. Playing along with a metronome at 60 gives the cleanest rhythm. Playing at another tempo still works, but the note values are scaled: at 120 BPM, a quarter note is written as an eighth.
@@ -148,7 +157,7 @@ Each removal shows up as a chip under **Removed**. Click × on a chip to put it 
 
 After every change:
 
-- The whole recording is filtered with the short-time Fourier transform: window, FFT, set the removed bins to zero, inverse FFT, overlap-add. This is the same method as the Record & edit tab, explained in [The math](#the-math) below.
+- The whole recording is filtered with the short-time Fourier transform: window, FFT, set the removed bins to zero, inverse FFT, overlap-add. [How frequencies are removed](#how-frequencies-are-removed) below explains the math.
 - The graph shows the filtered spectrum in blue over the original in grey, with the removed bands shaded.
 - The sheet music is written again from the filtered audio, by exactly the same steps as during recording. So removing E4 turns the E4s into rests and the C major chord into C4 + G4.
 - **▶ Play** plays the filtered recording, or the original if nothing is removed.
@@ -157,26 +166,9 @@ After every change:
 
 The code is in [`freq.js`](freq.js), using `stftEdit`, `noteFrame` and `strongestPeak` from [`spectral.js`](spectral.js).
 
-## Record & edit
+## How frequencies are removed
 
-The second tab turns the detector around: instead of only *finding* the frequencies in a sound, it *removes* the ones you choose and lets you hear the result.
-
-1. **Get a clip.** Press **Record** (up to 20 s), open an audio file (the first 30 s are used), or use the **Demo clip**. The demo is a C4–E4–G4–C5 arpeggio followed by a C major chord, with a steady 2.5 kHz whine over the top. The editor opens with the demo loaded.
-2. **Look at it.** The *average spectrum* shows which frequencies the clip contains. The *spectrogram* shows the same thing over time. Hover over either one to read frequency, note name and level.
-3. **Choose what to remove.**
-   - **Band tool.** Drag across the spectrum to remove a range of frequencies, or click a peak to remove just that peak.
-   - **Note + harmonics tool.** Click a note's fundamental to remove that note and its harmonics.
-   - **Part of the clip only.** With either tool, drag a box on the spectrogram instead. The cut then applies only between the box's start and end times.
-   - **By value.** Type a band in hertz, or pick a note from the list.
-4. **Listen.** Switch between **Original**, **Edited** and **Removed part** while the clip plays; playback stays at the same point. Then download the edited clip as a WAV file.
-
-Things to try with the demo clip:
-
-- Drag across the 2.5 kHz peak and the whine disappears.
-- With the Note tool, click E4 (330 Hz). The C major chord becomes C4 + G4, which is a C5 power chord. The tests run the chord detector on this output to check it.
-- Draw a box around G4 between 1.0 and 1.5 s on the spectrogram. G4 goes from the arpeggio, but it stays in the chord.
-- Switch **Method** to **One FFT of the whole clip** and repeat the last step. G4 is now removed from the chord as well, because a single FFT has no time axis. Section 4 explains why.
-- Set **Frame length N** to 1024 and remove E4 again. The minimum cut is now ±86 Hz wide, so it removes neighbouring notes as well (section 6).
+This is the math behind the Frequencies card: instead of only *finding* the frequencies in a sound, it *removes* the ones you choose.
 
 ### The math
 
@@ -206,7 +198,7 @@ To remove frequencies, multiply each bin by a gain $G[k]$ between 0 and 1. A gai
 Y[k] = G[k]\, X[k], \qquad y[n] = \mathrm{IDFT}\{Y\}[n] .
 ```
 
-This is the same as *subtracting* the unwanted part. Write $X = GX + (1-G)X$. Then the output is $y = x - r$, where $`r = \mathrm{IDFT}\{(1-G)X\}`$ is the part that was removed. The **Removed part** button plays $r$.
+This is the same as *subtracting* the unwanted part. Write $X = GX + (1-G)X$. Then the output is $y = x - r$, where $`r = \mathrm{IDFT}\{(1-G)X\}`$ is the part that was removed.
 
 By the convolution theorem, multiplying in the frequency domain is convolving in the time domain:
 
@@ -305,7 +297,7 @@ G(f) =
 \end{cases}
 ```
 
-Here $d$ is the distance from $f$ to the band, and $\tau$ is the **Edge taper** setting. With $\tau = 0$ the cut is a brick wall. A smooth $G$ has a shorter impulse response $g$ (section 2), so a wider taper means less ringing, but it also changes $\tau$ more hertz on each side of the cut. When cuts overlap, their masks multiply: $G = \prod_i G_i$.
+Here $d$ is the distance from $f$ to the band, and $\tau$ is the edge taper, in hertz (the page uses one bin, $f_s/N$). With $\tau = 0$ the cut is a brick wall. A smooth $G$ has a shorter impulse response $g$ (section 2), so a wider taper means less ringing, but it also changes $\tau$ more hertz on each side of the cut. When cuts overlap, their masks multiply: $G = \prod_i G_i$.
 
 #### 8. Removing a note: the harmonic series
 
@@ -315,13 +307,13 @@ A pitched note with fundamental $f_0$ has energy at every harmonic $h f_0$, whic
 h f_0 \;\pm\; \max\!\Big(2\Delta f,\;\; h f_0\big(2^{c/1200} - 1\big)\Big), \qquad h = 1, \dots, H .
 ```
 
-$H$ is **Harmonics per note** (default 10) and $c$ is **Width per harmonic** in cents (default ±30). The width grows with $h$ because a note that is $c$ cents sharp or has vibrato moves its $h$-th harmonic $h$ times as many hertz.
+$H$ is the number of harmonics removed (10) and $c$ is the width per harmonic in cents (±30). The width grows with $h$ because a note that is $c$ cents sharp or has vibrato moves its $h$-th harmonic $h$ times as many hertz.
 
 The catch is that notes in a chord share frequencies. In C major, E4's 4th harmonic is $4 \times 329.63 = 1318.5$ Hz, and C4's 5th harmonic is $5 \times 261.63 = 1308.1$ Hz, only 14 cents away. So removing E4 also removes a harmonic of C4, and C4 sounds slightly different afterwards. A mask can only say "keep" or "remove" for each time–frequency cell. When two sounds share a cell, it can't give one to each. Separating them needs source-separation methods, which are beyond this project.
 
 #### 9. Cost
 
-The STFT runs about $2L/H$ FFTs of length $N$, so the cost is $O(L \log N)$. A single FFT costs $O(P \log P)$ with $P \ge 2L$. In Node, editing 15 s of 48 kHz audio takes about 250 ms by either method. The demo clip edits in under 100 ms in the browser.
+The STFT runs about $2L/H$ FFTs of length $N$, so the cost is $O(L \log N)$. A single FFT costs $O(P \log P)$ with $P \ge 2L$. In Node, editing 15 s of 48 kHz audio takes about 250 ms by either method.
 
 ### Limitations of spectral editing
 
@@ -362,17 +354,17 @@ npm test        # needs Node 18 or newer; no dependencies
 - Rounding to sixteenths, rests, tied note values, held-over notes and staff positions. One test checks 60 BPM with notes up to 60 ms off the beat.
 - End to end: synthesized piano → the real detector, frame by frame → score. This covers Twinkle Twinkle with chord detection and with the single-note estimators, with slow and fast decay, a melody over a held bass note, and the page's demo melody at 60 BPM at both 44.1 and 48 kHz.
 - The line layout and the onset finder.
+- Playing the score back: a tied note is struck once and a rest is silent.
 
 ## Files
 
 ```
-index.html               UI: tabs, audio input (microphone, file, demo melody), page layout
+index.html               UI: audio input (microphone, file, demo melody), page layout, how-to
 dsp.js                   signal-processing core (pure functions, no DOM)
 score.js                 sheet music core: note tracking, onsets, rounding to the beat, layout (no DOM)
-sheet.js                 live staff and the Sheet music card: recording, drawing the score, demo melody
+sheet.js                 live staff and the Sheet music card: recording, drawing the score, piano playback, demo melody
 freq.js                  the Frequencies card: spectrum graph, removing bands and notes, playback
-editor.js                UI for the Record & edit tab: recording, plots, selection, playback
-spectral.js              spectral editing core: STFT, masks, overlap-add (pure functions, no DOM)
+spectral.js              removing frequencies: STFT, masks, overlap-add (pure functions, no DOM)
 tests/dsp.test.mjs       automated tests for dsp.js
 tests/score.test.mjs     automated tests for score.js
 tests/spectral.test.mjs  automated tests for spectral.js

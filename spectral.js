@@ -1,6 +1,6 @@
-// spectral.js — signal-processing core for the "Record & edit" section.
+// spectral.js — signal-processing core for removing frequencies (the Frequencies card, freq.js).
 // Like dsp.js it never touches the DOM, and it reuses fft() and m2f() from dsp.js,
-// so load dsp.js first. README.md › "Record & edit: the math" derives each step.
+// so load dsp.js first. README.md › "How frequencies are removed" derives each step.
 //
 //   hannWindow(N)                        periodic Hann window
 //   cutBands(cut, fs, opts)              a cut (a band, or a note and its harmonics) → [lo, hi] bands in Hz
@@ -12,7 +12,7 @@
 //   regionAverage(spec, fs, t0, t1)      time average of a spectrogram over t0…t1 seconds
 //   strongestPeak(avgDb, binHz, lo, hi)  frequency of the largest peak between lo and hi Hz
 //   encodeWav(x, fs)                     16-bit mono PCM WAV file
-//   demoClip(fs)                         arpeggio, chord and a steady whine, to try the editor without a mic
+//   demoClip(fs)                         arpeggio, chord and a steady whine (used by the tests)
 //
 // A cut is {type:'band', lo, hi} or {type:'note', f0} (Hz). Either can carry t0 and t1 (seconds)
 // to limit it to part of the clip; without them it applies to the whole clip.

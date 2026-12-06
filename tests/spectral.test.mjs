@@ -1,4 +1,4 @@
-// Tests for spectral.js (the Record & edit section). Run with:  npm test
+// Tests for spectral.js (removing frequencies). Run with:  npm test
 // spectral.js uses fft() and m2f() from dsp.js, so both are loaded into one node:vm sandbox.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

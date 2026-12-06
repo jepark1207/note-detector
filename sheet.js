@@ -3,13 +3,15 @@
 // grand staff as they are played: ♩ = 60, so one second is one quarter note, rounded to the nearest
 // sixteenth. There is no time signature and there are no bar lines; the music wraps onto the next line.
 // When recording stops, the whole recording goes to the Frequencies card (freq.js); after a filter,
-// rewrite() writes the sheet music again from the filtered audio.
-// Uses $, mk, ctx(), DET and the page's audio state (actx, srcNode, running, start) from index.html, and
-// tapNode() from editor.js. It runs inside a function so its own names don't clash with them.
+// rewrite() writes the sheet music again from the filtered audio. ▶ Play plays the written score on a
+// synthesized piano.
+// Uses $, mk, ctx(), DET and the page's audio state (actx, srcNode, running, start) from index.html.
+// It runs inside a function so its own names don't clash with them.
 (()=>{
 const BPM=60,W=680,X0=64,XR=14,CW=W-X0-XR,SP=5,GAP=72,STEM=34,MAX_REC=60;   // SP: viewBox units per staff step
 const INK='var(--fg)',LIVE='var(--acc)',MUS='"Bravura","Noto Music","Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2",serif';
-let R=null,clip=null,items=[],key='',job=0,liveKey=null;   // R: the recording in progress; clip: the last one
+let R=null,clip=null,items=[],key='',job=0,liveKey=null,writing=false;   // R: the recording in progress; clip: the last one
+let cols=[];   // where each written column is on the sheet, to follow the playback
 
 // ---------- drawing ----------
 // Clefs are font glyphs, and every font draws them at a different size, so each one is scaled to the
@@ -25,7 +27,7 @@ function clef(s,ch,x,top,bottom){if(!fit[ch]){const c=document.createElement('ca
 // lines and spaces as in staffNote(): the treble lines are 30–38 (E4–F5) and the bass lines 18–26
 // (G2–A3). The space between the staves is fixed; the space above and below grows with the ledger
 // lines the line needs. end: where the staff lines stop. tempo: write ♩ = 60 above it.
-function system(s,line,y,end,tempo){let hi=38,lo=18;
+function system(s,line,y,end,tempo,pos){let hi=38,lo=18;
  for(const c of line.cols)if(c.type==='notes')for(const m of c.ms){const st=staffNote(m).st;if(m>=60)hi=Math.max(hi,st);else lo=Math.min(lo,st);}
  const above=Math.max(34,(hi-38)*SP+18)+(tempo?10:0),below=Math.max(30,(18-lo)*SP+18),top=y+above;
  const yT=st=>top+(38-st)*SP,yB=st=>top+40+GAP+(26-st)*SP;
@@ -34,7 +36,7 @@ function system(s,line,y,end,tempo){let hi=38,lo=18;
  mk(s,'line',{x1:12,x2:12,y1:yT(38),y2:yB(18),style:'stroke:var(--fg2)','stroke-width':1.5});
  clef(s,'𝄞',18,yT(32)-44,yT(32)+26);clef(s,'𝄢',19,yB(26),yB(24)+25);
  if(tempo)mk(s,'text',{x:X0-6,y:y+18,class:'lb'},'♩ = '+BPM);
- line.cols.forEach((c,j)=>{const x=X0+c.x+14;
+ line.cols.forEach((c,j)=>{const x=X0+c.x+14;if(pos)pos.push({item:c.item,x,y0:yT(38)-24,y1:yB(18)+24});
   if(c.type==='rest'){rest(s,c.v,x,c.staff==='treble'?yT:yB,c.staff==='treble'?34:22);return;}
   const g=mk(s,'g',{});mk(g,'title',{},c.ms.map(m=>nm(m)+(c.tiedIn.includes(m)?' (held)':'')).join(' ')+(c.v<16||!c.now?' · '+VALUE_NAMES[c.v]:''));
   const next=line.cols[j+1],tieTo=next?X0+next.x+14-8:end-2;
@@ -43,9 +45,9 @@ function system(s,line,y,end,tempo){let hi=38,lo=18;
  return top+80+GAP+below;}
 function render(){const s=$('sheet');s.textContent='';
  const lines=layoutScore(items,{width:CW});if(!lines.length)lines.push({cols:[],w:0});
- let y=6;
+ let y=6;cols=[];
  lines.forEach((line,li)=>{const end=li<lines.length-1||!line.cols.length?W-XR:Math.min(W-XR,X0+line.w+18);
-  y=system(s,line,y,end,li===0)+(li<lines.length-1?14:0);});
+  y=system(s,line,y,end,li===0,cols)+(li<lines.length-1?14:0);});
  if(!items.length)mk(s,'text',{x:W/2,y:6+44+40+GAP/2+4,'text-anchor':'middle',class:'lb'},R?'Listening… play something':'Nothing was played.');
  s.setAttribute('viewBox',`0 0 ${W} ${Math.ceil(y+6)}`);}
 // The staff at the top: the notes sounding now, as whole notes in the middle of one line.
@@ -96,12 +98,22 @@ function rest(s,v,x,Y,mid){const ym=Y(mid),st=`fill:var(--fg)`,g=mk(s,'g',{});mk
  if([12,6,3].includes(v))mk(g,'circle',{cx:x+11,cy:Y(mid+1),r:1.7,style:st});}
 
 // ---------- recording ----------
-// The raw samples come from an audio tap (editor.js) and the whole recording is kept (up to MAX_REC
+// The tap: an AudioWorklet that posts every block of raw samples to the page (a ScriptProcessor where
+// AudioWorklet isn't available). It only runs while connected towards the speakers, so record() sends
+// it into a gain of 0.
+const TAP="registerProcessor('capture-tap',class extends AudioWorkletProcessor{process(i){const c=i[0];if(c&&c.length){const o=new Float32Array(c[0].length);for(const ch of c)for(let k=0;k<o.length;k++)o[k]+=ch[k]/c.length;this.port.postMessage(o,[o.buffer]);}return true;}});";
+let tapReady=null;
+async function tapNode(ac,onData){
+ if(ac.audioWorklet&&typeof AudioWorkletNode!=='undefined'){try{
+  tapReady=tapReady||ac.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP],{type:'text/javascript'})));
+  await tapReady;const n=new AudioWorkletNode(ac,'capture-tap');n.port.onmessage=e=>onData(e.data);return n;}catch(e){tapReady=null;}}
+ const n=ac.createScriptProcessor(4096,1,1);n.onaudioprocess=e=>onData(e.inputBuffer.getChannelData(0).slice());return n;}
+// The raw samples come from the audio tap above and the whole recording is kept (up to MAX_REC
 // seconds), for the transcriber now and for filtering afterwards. The transcriber counts frames in
 // samples, so the score doesn't depend on the page's 50 ms timer, which often runs late.
 async function record(){try{await begin();}
  catch(e){R=null;ui();$('err').textContent=`Recording didn't start (${e&&e.message||e}). Reload the page and try again.`;}}
-async function begin(){freq.stopPlay();
+async function begin(){freq.stopPlay();stopScore();
  if(!running){await start();if(!running)return;}
  if(!srcNode)return;const fs=actx.sampleRate,r={fs,T:createTranscriber(fs,DET),buf:new Float32Array(8*fs),n:0};
  r.node=await tapNode(actx,d=>{if(R!==r)return;
@@ -124,17 +136,67 @@ function halt(){const r=R;if(!r)return;R=null;
  freq.load(clip.x,clip.fs,events);}
 // Write the sheet music again from filtered audio y (or the original recording). It takes a second or
 // two, so it runs in chunks of 1 s of audio, and a newer call cancels an older one.
-function rewrite(y,fs){if(!clip)return;const id=++job;
- if(y===clip.x){items=clip.items;key='';render();clip.notes=clip.events.length;ui();return;}
- const T=createTranscriber(fs,DET);let n=0;$('sheetWrap').classList.add('busy');
+function rewrite(y,fs){if(!clip)return;const id=++job;stopScore();
+ if(y===clip.x){writing=false;$('sheetWrap').classList.remove('busy');items=clip.items;key='';render();clip.notes=clip.events.length;ui();return;}
+ const T=createTranscriber(fs,DET);let n=0;writing=true;$('sheetWrap').classList.add('busy');ui();
  const chunk=()=>{if(id!==job)return;n=Math.min(y.length,n+fs);T.step(y,n);
   $('sStat').textContent=`Writing the filtered sheet music… ${Math.round(100*n/y.length)}%`;
   if(n<y.length){setTimeout(chunk,0);return;}
-  const events=T.finish();key='';write(events);$('sheetWrap').classList.remove('busy');clip.notes=events.length;ui();};
+  const events=T.finish();key='';write(events);writing=false;$('sheetWrap').classList.remove('busy');clip.notes=events.length;ui();};
  setTimeout(chunk,0);}
 function ui(){$('sRec').textContent=R?'■ Stop recording':'● Record';
+ $('sPlay').textContent=P?'■ Stop':'▶ Play sheet music';$('sPlay').disabled=!P&&(!!R||writing||!items.some(i=>i.type==='notes'));
  $('sStat').textContent=R?`Recording · ${(R.n/R.fs).toFixed(1)} s`:clip?`${clip.dur.toFixed(1)} s recorded · ${clip.notes} note${clip.notes===1?'':'s'}`:'';}
 $('sRec').onclick=()=>R?halt():record();
+$('sPlay').onclick=()=>P?stopScore():playScore();
+
+// ---------- playing the sheet music ----------
+// ▶ Play plays the written score (not the recording) on a synthesized piano at ♩ = 60, and a band
+// moves along the notes as they play. A piano string sounds a set of harmonics that fade, the high ones
+// fastest, until the damper stops them when the key is let go. So each note here is:
+//  - two oscillators with piano-like harmonics (a PeriodicWave), 1.5 cents apart, like the two or three
+//    strings one hammer hits, which beat slowly against each other;
+//  - a low-pass filter that starts bright and closes as the note fades;
+//  - a volume that rises in 4 ms, fades with a time constant that is longer for low notes (as on a
+//    real piano), and drops to silence in about 0.2 s where the written note ends;
+//  - a 40 ms burst of filtered noise for the hammer.
+// Tied notes are played once, for their whole length (scoreNotes in score.js).
+const PARTIALS=[0,1,0.65,0.42,0.3,0.22,0.12,0.05,0.09,0.06,0.04,0.03,0.02];
+let P=null,wave=null,noise=null;   // P: the playback in progress
+function pianoNote(ac,out,m,t0,t1){const f=m2f(m),r=261.63/f;
+ const tau=Math.min(4,Math.max(0.45,1.5*Math.pow(r,0.6))),amp=0.16*Math.min(1.5,Math.pow(r,0.2));
+ const lp=ac.createBiquadFilter(),env=ac.createGain(),damp=ac.createGain();
+ lp.type='lowpass';lp.Q.value=0.4;lp.frequency.setValueAtTime(Math.min(18000,f*16),t0);lp.frequency.setTargetAtTime(Math.min(9000,f*3),t0+0.01,tau/3);
+ env.gain.setValueAtTime(0,t0);env.gain.linearRampToValueAtTime(amp,t0+0.004);env.gain.setTargetAtTime(0,t0+0.004,tau);
+ damp.gain.setValueAtTime(1,t0);damp.gain.setTargetAtTime(0,t1,0.05);
+ lp.connect(env);env.connect(damp);damp.connect(out);
+ for(const d of [-1.5,1.5]){const o=ac.createOscillator();o.setPeriodicWave(wave);o.frequency.value=f;o.detune.value=d;
+  o.connect(lp);o.start(t0);o.stop(t1+0.5);}
+ const h=ac.createBufferSource(),bp=ac.createBiquadFilter(),hg=ac.createGain();h.buffer=noise;
+ bp.type='bandpass';bp.frequency.value=Math.min(5000,f*5);bp.Q.value=0.8;hg.gain.value=amp*0.6;
+ h.connect(bp);bp.connect(hg);hg.connect(out);h.start(t0);}
+function playScore(){const ac=ctx();stopScore();freq.stopPlay();
+ const {notes,starts,end}=scoreNotes(items,BPM);if(!notes.length)return;
+ if(!wave)wave=ac.createPeriodicWave(new Float32Array(PARTIALS.length),Float32Array.from(PARTIALS));
+ if(!noise){const L=Math.round(0.04*ac.sampleRate);noise=ac.createBuffer(1,L,ac.sampleRate);const d=noise.getChannelData(0);
+  for(let i=0;i<L;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(0.008*ac.sampleRate));}
+ const out=ac.createGain(),comp=ac.createDynamicsCompressor();out.gain.value=0.8;out.connect(comp);comp.connect(ac.destination);
+ const t0=ac.currentTime+0.1;for(const n of notes)pianoNote(ac,out,n.m,t0+n.t0,t0+n.t1);
+ P={ac,out,comp,t0,starts,end,cur:-1};ui();requestAnimationFrame(follow);}
+// Stopping cuts the piano off from the speakers; the notes already scheduled then play into nothing.
+function stopScore(){const p=P;if(!p)return;P=null;try{p.out.disconnect();p.comp.disconnect();}catch(e){}mark(-1);ui();}
+function follow(){const p=P;if(!p)return;const t=p.ac.currentTime-p.t0;
+ if(t>p.end+0.4){stopScore();return;}
+ let i=p.cur;while(i+1<p.starts.length&&p.starts[i+1]<=t)i++;
+ if(i!==p.cur){p.cur=i;mark(i);}requestAnimationFrame(follow);}
+// The band behind item i's notes (or none for i = −1), scrolled into view.
+function mark(i){const s=$('sheet');let hl=$('sHl');const ps=cols.filter(c=>c.item===i);
+ if(!ps.length){if(hl)hl.remove();return;}
+ const a=ps[0],b=ps.filter(c=>c.y0===a.y0).pop();
+ if(!hl){hl=mk(s,'rect',{id:'sHl',rx:6,style:'fill:var(--acc);opacity:.16'});s.insertBefore(hl,s.firstChild);}
+ hl.setAttribute('x',a.x-14);hl.setAttribute('width',b.x-a.x+28);hl.setAttribute('y',a.y0);hl.setAttribute('height',a.y1-a.y0);
+ const w=$('sheetWrap'),k=s.getBoundingClientRect().width/W,top=a.y0*k,bot=a.y1*k;
+ if(top<w.scrollTop||bot>w.scrollTop+w.clientHeight)w.scrollTo({top:Math.max(0,top-8),behavior:'smooth'});}
 
 // ---------- demo melody ----------
 // A synthesized piano playing a tune at ♩ = 60, loaded as the audio file, so the whole path (speaker,
@@ -148,6 +210,6 @@ function demoBuffer(ac){const fs=ac.sampleRate,seq=[[60,1],[60,1],[67,1],[67,1],
   for(let i=a;i<b;i++){const s=(i-a)/fs,rel=i/fs>t1?Math.max(0,1-(i/fs-t1)/0.05):1,env=Math.min(1,s/0.005)*Math.exp(-s/2)*rel;
    let v=0;for(let h=0;h<amps.length;h++)v+=amps[h]*Math.sin(2*Math.PI*(h+1)*f*s+h);x[i]+=0.1*env*v;}}
  return buf;}
-window.sheet={frame,halt,live:drawLive,demo:demoBuffer,rewrite};
+window.sheet={frame,halt,live:drawLive,demo:demoBuffer,rewrite,stopScore};
 drawLive([]);
 })();

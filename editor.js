@@ -210,6 +210,7 @@ async function tapNode(ac,onData){
   tapReady=tapReady||ac.audioWorklet.addModule(URL.createObjectURL(new Blob([TAP],{type:'text/javascript'})));
   await tapReady;const n=new AudioWorkletNode(ac,'capture-tap');n.port.onmessage=e=>onData(e.data);return n;}catch(e){tapReady=null;}}
  const n=ac.createScriptProcessor(4096,1,1);n.onaudioprocess=e=>onData(e.inputBuffer.getChannelData(0).slice());return n;}
+window.tapNode=tapNode;   // the live tab's sheet music recorder (sheet.js) uses it too
 async function startRec(){$('eErr').textContent='';
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('eErr').textContent="This browser can't use the microphone from this page. Open it over HTTPS or from localhost.";return;}
  const ac=ctx();stopPlay();let stream;

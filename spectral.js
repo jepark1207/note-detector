@@ -6,6 +6,7 @@
 //   cutBands(cut, fs, opts)              a cut (a band, or a note and its harmonics) → [lo, hi] bands in Hz
 //   applyBands(G, bands, binHz, taper)   multiply a mask G[k] by 0 inside each band, with raised-cosine edges
 //   stftEdit(x, fs, cuts, opts)          remove the cuts with the short-time Fourier transform + overlap-add
+//   noteFrame(fs, f0)                    frame length that removes a note at f0 Hz without touching the next semitone
 //   fftEdit(x, fs, cuts, opts)           remove the cuts with one FFT of the whole clip (for comparison)
 //   stftMagnitude(x, N, hop)             dB spectrogram and its time average (Welch), for the plots
 //   regionAverage(spec, fs, t0, t1)      time average of a spectrogram over t0…t1 seconds
@@ -70,6 +71,12 @@ function stftEdit(x,fs,cuts,opts={}){const N=opts.N||4096,H=opts.hop||N/4,L=x.le
   for(let n=0;n<N;n++){const i=s+n;if(i>=0&&i<L){y[i]+=w[n]*re[n];norm[i]+=w[n]*w[n];}}}
  for(let i=0;i<L;i++)y[i]/=norm[i]||1;
  return y;}
+
+// A note's cut is at least ±2 bins wide (its peak in a Hann-windowed frame) plus about a bin of taper, and
+// the next semitone's peak is ±2 bins wide too. So 5 bins must fit in a semitone, 5.9% of f0, or removing
+// E4 also removes F4. At 48 kHz the default 4096 (11.7 Hz bins) is enough from about G5 up; lower notes
+// need longer frames. The cap, 65536, is enough down to B1.
+function noteFrame(fs,f0){let N=4096;while(N<65536&&5*fs/N>0.059*f0)N*=2;return N;}
 
 // The simplest version of the idea: one FFT of the whole clip, zero the bins, one inverse FFT.
 // Its bins are fs/P apart (a fraction of a hertz), so cuts can be very narrow, but it has no time

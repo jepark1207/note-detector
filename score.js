@@ -13,6 +13,7 @@
 //   splitValue(q)                    a length in sixteenths → written note values, to be tied together
 //   staffNote(m)                     MIDI note → staff, line/space position and sharp sign
 //   layoutScore(items, opts)         written items → lines of glyph columns, with ties, for drawing
+//   scoreNotes(items, bpm)           written items → the notes to play back, in seconds
 
 // Written note values, in sixteenth notes: whole, dotted half, half, dotted quarter, quarter,
 // dotted eighth, eighth, sixteenth.
@@ -181,6 +182,16 @@ function quantizeScore(cols,bpm,opts={}){const restMin=opts.restMin??2,holdMin=o
 
 // Lengths that aren't one written value are split into values tied together, longest first:
 // 5 sixteenths = quarter + sixteenth, 7 = dotted quarter + sixteenth, 20 = whole + quarter.
+// What to play when the written score is played back. Each item starts where the one before it ends
+// (q sixteenths of u = 60 / (4 · BPM) seconds each). A note in held is tied over from the item before,
+// so it isn't struck again: the note already sounding is made longer. Returns the notes {m, t0, t1}, each
+// item's start time and the total length, all in seconds.
+function scoreNotes(items,bpm){const u=60/bpm/4,notes=[],starts=[];let on=new Map(),t=0;
+ for(const it of items){starts.push(t*u);const next=new Map();
+  if(it.type==='notes')for(const m of it.ms){let n=(it.held||[]).includes(m)?on.get(m):null;
+   if(n)n.t1=(t+it.q)*u;else{n={m,t0:t*u,t1:(t+it.q)*u};notes.push(n);}next.set(m,n);}
+  on=next;t+=it.q;}
+ return {notes,starts,end:t*u};}
 function splitValue(q){const out=[];q=Math.round(q);while(q>0){const v=NOTE_VALUES.find(v=>v<=q);out.push(v);q-=v;}return out;}
 
 // Staff position counts lines and spaces (diatonic steps): 7 per octave, C0 = 0, so C4 = 28. On the

@@ -9,8 +9,8 @@ const plain = a => JSON.parse(JSON.stringify(a));   // copy sandbox objects so d
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const ctx = vm.createContext({ Math, Float64Array, Array, Set, Map, Number, Object, Infinity, NaN, isFinite });
 vm.runInContext(read('dsp.js') + '\n' + read('score.js') +
-  '\n;globalThis.__s={transcribeClip,createFrameDetector,createNoteTracker,noteLevel,detectorLag,onsetStrength,scoreColumns,quantizeScore,splitValue,staffNote,spectrum,analyseChord,analyseSingle,m2f,f2m,NOTE_VALUES};', ctx);
-const { transcribeClip, createFrameDetector, createNoteTracker, noteLevel, detectorLag, onsetStrength, scoreColumns, quantizeScore, splitValue, staffNote, spectrum, analyseChord, analyseSingle, m2f, f2m, NOTE_VALUES } = ctx.__s;
+  '\n;globalThis.__s={scoreNotes,transcribeClip,createFrameDetector,createNoteTracker,noteLevel,detectorLag,onsetStrength,scoreColumns,quantizeScore,splitValue,staffNote,spectrum,analyseChord,analyseSingle,m2f,f2m,NOTE_VALUES};', ctx);
+const { scoreNotes, transcribeClip, createFrameDetector, createNoteTracker, noteLevel, detectorLag, onsetStrength, scoreColumns, quantizeScore, splitValue, staffNote, spectrum, analyseChord, analyseSingle, m2f, f2m, NOTE_VALUES } = ctx.__s;
 
 // Feed a tracker 50 ms frames from a list of [time, notes] changes (a note list holds until the next change).
 // onsets lists the times where something is struck.
@@ -212,4 +212,17 @@ test('at 60 BPM, one second is a quarter note even when the playing is a little 
   let t = 0;
   const cols = beats.map(([m, b], i) => { const c = { t0: t + jitter[i], t1: t + b - 0.08, ms: [m] }; t += b; return c; });
   assert.deepEqual(plain(quantizeScore(cols, 60)).map(i => i.q), [4, 2, 2, 8, 4, 1, 1, 2, 4, 16]);
+});
+
+// Playing the score back: a held (tied) note isn't struck again, it just lasts longer, and a rest is silence.
+test('scoreNotes plays a held bass note once, under the melody, and leaves rests silent', () => {
+  const items = [{ type: 'notes', ms: [48, 64], held: [], q: 4 }, { type: 'notes', ms: [48, 65], held: [48], q: 4 },
+    { type: 'notes', ms: [48, 62], held: [48], q: 8 }, { type: 'rest', q: 8 }, { type: 'notes', ms: [60], held: [], q: 4 },
+    { type: 'notes', ms: [60], held: [], q: 4 }];
+  const { notes, starts, end } = scoreNotes(items, 60);
+  assert.deepEqual(plain(notes), [{ m: 48, t0: 0, t1: 4 }, { m: 64, t0: 0, t1: 1 }, { m: 65, t0: 1, t1: 2 },
+    { m: 62, t0: 2, t1: 4 }, { m: 60, t0: 6, t1: 7 }, { m: 60, t0: 7, t1: 8 }]);
+  assert.deepEqual(plain(starts), [0, 1, 2, 4, 6, 7]);
+  assert.equal(end, 8);
+  assert.deepEqual(plain(scoreNotes(items, 120).notes[0]), { m: 48, t0: 0, t1: 2 });
 });

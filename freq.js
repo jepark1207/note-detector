@@ -8,7 +8,7 @@
 (()=>{
 const W=680,PL=52,PR=12,PW=W-PL-PR,T=46,B=200,H=224,FLO=40,FHI=5000,NS=8192;   // labels for the notes go above T
 // How the cuts are made (stftEdit in spectral.js): frames long enough to remove the lowest note removed
-// without touching its neighbours (noteFrame); with only bands, 4096 as on the Record & edit tab.
+// without touching its neighbours (noteFrame); with only bands, 4096.
 function cutOpts(){const lo=Math.min(...F.cuts.filter(c=>c.type==='note').map(c=>c.f0)),N=noteFrame(F.fs,lo);
  return {N,taper:F.fs/N,harmonics:10,cents:30,minHalf:2*F.fs/N};}
 const F={x:null,y:null,fs:48000,cuts:[],specX:null,specY:null,ref:0,notes:[],live:null,player:null,sel:null,hair:null};
@@ -87,7 +87,7 @@ function controls(){const ready=!!F.x;
  $('fCutsRow').hidden=!F.cuts.length;$('fPlay').textContent=F.player?'■ Stop':F.cuts.length?'▶ Play filtered':'▶ Play recording';}
 
 // ---------- playback ----------
-function play(){stopPlay();const ac=ctx(),d=F.y,b=ac.createBuffer(1,d.length,F.fs);b.getChannelData(0).set(d);
+function play(){stopPlay();sheet.stopScore();const ac=ctx(),d=F.y,b=ac.createBuffer(1,d.length,F.fs);b.getChannelData(0).set(d);
  const node=ac.createBufferSource();node.buffer=b;node.connect(ac.destination);node.start();F.player=node;
  node.onended=()=>{if(F.player===node){F.player=null;controls();}};controls();}
 function stopPlay(){const p=F.player;if(!p)return;F.player=null;p.onended=null;try{p.stop();}catch(e){}p.disconnect();controls();}

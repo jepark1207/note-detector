@@ -99,7 +99,9 @@ function rest(s,v,x,Y,mid){const ym=Y(mid),st=`fill:var(--fg)`,g=mk(s,'g',{});mk
 // The raw samples come from an audio tap (editor.js) and the whole recording is kept (up to MAX_REC
 // seconds), for the transcriber now and for filtering afterwards. The transcriber counts frames in
 // samples, so the score doesn't depend on the page's 50 ms timer, which often runs late.
-async function record(){freq.stopPlay();
+async function record(){try{await begin();}
+ catch(e){R=null;ui();$('err').textContent=`Recording didn't start (${e&&e.message||e}). Reload the page and try again.`;}}
+async function begin(){freq.stopPlay();
  if(!running){await start();if(!running)return;}
  if(!srcNode)return;const fs=actx.sampleRate,r={fs,T:createTranscriber(fs,DET),buf:new Float32Array(8*fs),n:0};
  r.node=await tapNode(actx,d=>{if(R!==r)return;

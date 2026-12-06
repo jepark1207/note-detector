@@ -136,9 +136,11 @@ input[type=number]{font:inherit;font-size:14px;padding:5px 8px;border-radius:8px
 </div>
 </section>
 </main>
-<script src="dsp.js"></script>
-<script src="spectral.js"></script>
-<script src="score.js"></script>
+<!-- ?v= makes browsers fetch these again after an update instead of mixing old cached scripts with the
+     new page (GitHub Pages lets them keep a copy for 10 minutes). Raise it whenever a .js file changes. -->
+<script src="dsp.js?v=3"></script>
+<script src="spectral.js?v=3"></script>
+<script src="score.js?v=3"></script>
 <script>
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 function mk(s,t,a,txt){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;s.appendChild(e);return e;}
@@ -178,8 +180,8 @@ $('tabLive').onclick=()=>{history.replaceState(null,'',location.pathname+locatio
 $('tabEdit').onclick=()=>{history.replaceState(null,'','#edit');showTab(true);};
 document.addEventListener('DOMContentLoaded',()=>showTab(location.hash==='#edit'));
 </script>
-<script src="editor.js"></script>
-<script src="sheet.js"></script>
-<script src="freq.js"></script>
+<script src="editor.js?v=3"></script>
+<script src="sheet.js?v=3"></script>
+<script src="freq.js?v=3"></script>
 </body>
 </html>

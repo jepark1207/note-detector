@@ -1,6 +1,6 @@
 # Live Note Detector
 
-A browser app that listens through the microphone and shows the notes being played in real time. It handles single notes and chords. A second tab, **Record & edit**, records a clip, shows its spectrum and removes the frequencies you choose. It's a final project for Signals and Systems 1, so all of the signal processing is written from scratch: the FFT, windowing, the harmonic product spectrum, autocorrelation, polyphonic note detection and short-time Fourier transform editing.
+A browser app that listens through the microphone and shows the notes being played in real time on a staff, single notes and chords alike. Press **Record** and it writes what you play as sheet music and shows the recording's frequencies. You can then remove frequencies, or whole notes, and the sheet music is written again from what is left. A second tab, **Record & edit**, records a clip, shows its spectrum and removes the frequencies you choose. It's a final project for Signals and Systems 1, so all of the signal processing is written from scratch: the FFT, windowing, the harmonic product spectrum, autocorrelation, polyphonic note detection and short-time Fourier transform editing.
 
 ## Run it
 
@@ -12,32 +12,32 @@ There's nothing to install. Choose one of these:
 | Local server | `npm start` (or `python3 -m http.server 8000`), then open `http://localhost:8000` | Yes |
 | Open the file | Double-click `index.html` | Usually in Chrome, Edge and Firefox; Safari may block it |
 
-Press **Start** and allow microphone access. Use **Synthetic instrument** as the source to test against known notes and chords without a microphone.
+Press **Start listening** and allow microphone access. To try it without a microphone, choose **Demo melody** (or **Audio file**) as the source.
 
 Open the **Record & edit** tab (or add `#edit` to the URL) to edit a recording; see [Record & edit](#record--edit) below.
 
 ## How it works
 
-The page analyses the most recent N samples every 50 ms.
+The page analyses the most recent N = 8192 samples every 50 ms and finds every note in them (a single note is just a chord of one).
 
-**Single-note mode** runs three pitch estimators side by side:
-
-1. **FFT peak-picking.** It takes the largest bin of the Hann-windowed spectrum and refines it with parabolic interpolation. Its resolution is limited to Δf = f_s / N, and it makes octave errors when a harmonic is louder than the fundamental.
-2. **Harmonic product spectrum.** It computes P(f) = ∏ᵣ |X(r·f)| for r = 1…4, so that the harmonics line up on f₀.
-3. **Autocorrelation.** It computes r[τ] = IFFT(|X|²) with zero-padding to 2N, so the correlation is linear rather than circular (the Wiener–Khinchin theorem). The first strong peak gives the period, and f₀ = f_s / τ. It needs only about two periods of signal, so it works with short, low-latency windows.
-
-**Chord mode** repeats three steps:
+**Chord detection** repeats three steps:
 
 1. Score every semitone by the weighted sum of the spectrum at its first 8 harmonics. A candidate is penalized if its own fundamental is missing.
 2. Take the best candidate, then remove all of its harmonics from the spectrum.
 3. Repeat until the next candidate is weaker than the threshold, which defaults to 30% of the strongest note.
 
-The detected notes are then named as a chord: triads, sevenths, sus, power chords, and slash chords.
+`dsp.js` can also name the notes as a chord (triads, sevenths, sus, power chords and slash chords). The page doesn't show the name any more, but the tests still check it.
 
-**In both modes:**
+Then:
 
-- Frequency is converted to a note with n = 69 + 12·log₂(f / 440 Hz). The rounding error, × 100, is the tuning in cents.
-- A silence gate and a stabilizer stop the display from flickering. The stabilizer takes the median of 5 frames in single-note mode, and keeps a note if it appears in 3 of 5 frames in chord mode.
+- Frequency is converted to a note with n = 69 + 12·log₂(f / 440 Hz).
+- A silence gate and a stabilizer stop the display from flickering. The stabilizer keeps a note if it appears in 3 of the last 5 frames.
+
+`dsp.js` also has three single-note pitch estimators. The page no longer uses them, but they are kept and tested for comparison:
+
+1. **FFT peak-picking.** It takes the largest bin of the Hann-windowed spectrum and refines it with parabolic interpolation. Its resolution is limited to Δf = f_s / N, and it makes octave errors when a harmonic is louder than the fundamental.
+2. **Harmonic product spectrum.** It computes P(f) = ∏ᵣ |X(r·f)| for r = 1…4, so that the harmonics line up on f₀.
+3. **Autocorrelation.** It computes r[τ] = IFFT(|X|²) with zero-padding to 2N, so the correlation is linear rather than circular (the Wiener–Khinchin theorem). The first strong peak gives the period, and f₀ = f_s / τ. It needs only about two periods of signal, so it works with short, low-latency windows.
 
 ### Latency vs resolution
 
@@ -49,6 +49,113 @@ The window length sets both how long the detector waits and how fine its frequen
 | 2048 | 46 ms | 21.5 Hz | ~A4 |
 | 4096 | 93 ms | 10.8 Hz | ~A3 |
 | 8192 | 186 ms | 5.4 Hz | ~E2 |
+
+## Sheet music
+
+Press **● Record** and play. The notes are written on a grand staff as you play, and they stay there when you stop. The score is written at ♩ = 60, so **one second is one quarter note** and a sixteenth note is 0.25 s. There is no time signature and there are no bar lines: the music runs on and wraps to the next line like a page of music. Notes from middle C up go on the treble staff, lower ones on the bass staff. Notes still sounding are blue, and hovering over a note shows its name.
+
+Record works with every source. To try it without a microphone, choose **Demo melody** as the source and press **● Record**: it plays a synthesized piano tune at ♩ = 60 with quarters, a half note, repeated eighths, a rest and a chord.
+
+All of this is in [`score.js`](score.js) (no page code, so the tests run exactly the same functions) and is drawn by [`sheet.js`](sheet.js).
+
+#### 1. Frames
+
+The recorder taps the raw audio and, for every 50 ms of it, runs the same note decision as the display on the newest $N$ samples, keeping the notes found in 3 of the last 5 frames. The result is the set of notes sounding at time $t$.
+
+The frames are counted in samples, not by the page's 50 ms timer. Browsers often run timers late, and frames taken from the timer would land at uneven times and miss onsets. With frames in samples, a late timer only delays the score.
+
+#### 2. Moving times back by the detector's delay
+
+The detector notices a note late. The note has to fill enough of the $N$-sample window, then pass the stabilizer. It notices the end even later, because the note has to leave the whole window. Running the detector on synthetic notes gives:
+
+| | Delay |
+|---|---|
+| Start | about 40 ms |
+| End | about $N/f_s$ + 50 ms (236 ms for N = 8192) |
+| Stabilizer (3 of 5 frames) | adds 0.1 s to both |
+
+Each note's start and end are moved back by these amounts, so it is written where it was played.
+
+#### 3. Onsets: when something is struck
+
+Loudness is measured as the RMS of blocks of $B = 1024$ samples (about 23 ms), one every $B/2$ samples:
+
+```math
+r = \sqrt{\frac{1}{B} \sum_{n} x[n]^2}
+```
+
+An **onset** is a block that is at least 1.5 times louder than the quietest block in the 0.15 s before it. A note that appears up to 0.3 s after an onset starts at the onset. The detector finds the notes of a chord a frame or two apart, so this lines them up.
+
+After a silence, the next few frames all see the same jump, because the silence is still in their look-back window, and each places it a little later. So an onset only counts if the quiet block it rises from ends more than 50 ms after the previous onset. (The 50 ms allows for where the block boundaries fall: a block is about 23 ms long.)
+
+#### 4. Notes played twice in a row
+
+The detector can't see C then C again, because the pitch never goes away. But to play a note again you have to let it go first, so it dips just before the new strike. At each onset, the tracker measures the note's first four harmonics $h f_0$ in two 2048-sample slices, one just before the onset and one just after:
+
+```math
+\rho = \frac{\sum_h |X_{\text{after}}(h f_0)|}{\sum_h |X_{\text{before}}(h f_0)|}
+```
+
+If $\rho \ge 1.15$, the note was played again and is split at the onset. A note that was only held, such as a bass note under a melody, keeps fading, so $\rho < 1$. In the tests, notes played again give $\rho$ = 1.25–2.4, and a held bass note gives 0.7–1.0.
+
+A harmonic that another sounding note also has is left out of $\rho$. A 2048-sample slice has bins $f_s/2048 \approx 21.5$ Hz apart, and a Hann window spreads each tone over ±2 bins. So a harmonic closer than 2.5 bins (about 54 Hz), or 3%, to another note's harmonic can't be told apart from it. D4 (293.7 Hz) is only 32 Hz from C3's 2nd harmonic (261.6 Hz), so playing D4 over a held C3 would otherwise look like C3 being played again. The check waits until the detector has reported the notes just played, so that their harmonics are left out too.
+
+#### 5. Rounding to the beat
+
+The grid is the sixteenth note:
+
+```math
+u = \frac{60}{4 \cdot \text{BPM}} = 0.25 \text{ s at } 60 \text{ BPM}.
+```
+
+Notes that start within 80 ms of each other form a chord. Each chord's start $t_0$ becomes a grid position, counted from the first note's start $T$:
+
+```math
+k = \operatorname{round}\!\left(\frac{t_0 - T}{u}\right)
+```
+
+Each note's end is rounded the same way. Each start is rounded from $T$, not from the previous note, so rounding errors don't pile up. Then:
+
+- A gap shorter than an eighth note (2 sixteenths) before the next chord is how the note was played, not a rest, so the note is lengthened to fill it.
+- A note let go less than an eighth after the next chord starts was released a little late, so it is cut there.
+- A note held longer is written again in the next chord, tied to itself. So a bass note held under a moving melody is tied through each melody note.
+- A stretch where nothing sounds becomes a rest.
+
+#### 6. Writing the notes
+
+A length in sixteenths that isn't one note value is split into values tied together, longest first. For example, 5 = quarter + sixteenth, 7 = dotted quarter + sixteenth, and 20 = whole + quarter. The available values are whole (16), dotted half (12), half (8), dotted quarter (6), quarter (4), dotted eighth (3), eighth (2) and sixteenth (1).
+
+A note's place on the staff counts lines and spaces: 7 steps per octave, so C4 = 28. The treble lines are E4 to F5 and the bass lines are G2 to A3. Black keys are written as the white key below with a sharp.
+
+#### Limits
+
+- **Tempo.** The tempo is fixed at 60. Playing along with a metronome at 60 gives the cleanest rhythm. Playing at another tempo still works, but the note values are scaled: at 120 BPM, a quarter note is written as an eighth.
+- **Hidden notes.** Some notes can't be heard under others. Every harmonic of G4 is also a harmonic of C3, so G4 over C3 is missed. The upper note of an octave is often missed too.
+- **Fading notes.** A note that fades below the silence gate before it is released ends where it fades.
+- **Sustain pedal.** With the pedal down, notes keep sounding, so they are written longer and tied into the next chords.
+
+## Removing frequencies from a recording
+
+When you press **● Record**, a second card, *Frequencies in the recording*, appears under the sheet music. It shows the recording's **average spectrum** on a log frequency axis from 40 Hz to 5 kHz. Each note the transcription found is labelled at its peak. The spectrum is updated as you record. It's the average power of 8192-sample Hann-windowed frames (Welch's method), shown in dB.
+
+When you stop, you can remove frequencies in three ways:
+
+1. **Drag** across the graph. The band you drag over is removed.
+2. **Remove frequencies**: type two values in Hz, *from* and *to*, and press **Remove**.
+3. **Remove a note**: pick a note from the dropdown and press **Remove**. The dropdown lists only the notes found in the recording. Each one is lined up with its peak: the strongest peak within ±3% (half a semitone) of the note's ideal frequency. That measured frequency is used as $f_0$, so a slightly out-of-tune note is still removed. The note's harmonics $2f_0, 3f_0, \dots$ are removed too (up to the 10th, ±30 cents each), because a note is its whole harmonic series.
+
+Each removal shows up as a chip under **Removed**. Click × on a chip to put it back.
+
+After every change:
+
+- The whole recording is filtered with the short-time Fourier transform: window, FFT, set the removed bins to zero, inverse FFT, overlap-add. This is the same method as the Record & edit tab, explained in [The math](#the-math) below.
+- The graph shows the filtered spectrum in blue over the original in grey, with the removed bands shaded.
+- The sheet music is written again from the filtered audio, by exactly the same steps as during recording. So removing E4 turns the E4s into rests and the C major chord into C4 + G4.
+- **▶ Play** plays the filtered recording, or the original if nothing is removed.
+
+**Frame length for notes.** A tone's peak in a Hann-windowed frame is ±2 bins wide, so a note's cut must be at least that wide, plus a bin of taper. The next semitone's peak is ±2 bins wide too. So about 5 bins must fit in a semitone, which is 5.9% of the frequency, or removing a note also removes its neighbour. With 4096-sample frames at 48 kHz (11.7 Hz bins), removing E4 (330 Hz) took most of F4 (349 Hz) with it. So the frame is made long enough for the lowest note removed: $N$ is the smallest power of two from 4096 up with $5 f_s/N \le 0.059\, f_0$. That gives 16384 for E4 and at most 65536, which is enough down to B1. Bands alone use 4096. Longer frames blur in time, but these cuts last the whole recording, so that doesn't matter here.
+
+The code is in [`freq.js`](freq.js), using `stftEdit`, `noteFrame` and `strongestPeak` from [`spectral.js`](spectral.js).
 
 ## Record & edit
 
@@ -245,16 +352,29 @@ npm test        # needs Node 18 or newer; no dependencies
 - The single whole-clip FFT method removes a narrow band.
 - A cut with a time range acts only during that range in STFT mode, and the single FFT ignores the range.
 - Removing E4 and its harmonics from a C major chord leaves exactly C4 and G4, as found by the chord detector.
+- Removing E4 with frames as long as `noteFrame` picks leaves F4, the next semitone up, untouched, where 4096-sample frames at 48 kHz take most of it.
 - The mask shape, the harmonic bands, peak finding and the WAV file header.
+
+`tests/score.test.mjs` checks the following:
+
+- How the note tracker turns frames into notes: dropouts are bridged, blips are dropped, chord notes line up on the onset, and the detector's delay is removed.
+- That a note played again is split and a held note is not.
+- Rounding to sixteenths, rests, tied note values, held-over notes and staff positions. One test checks 60 BPM with notes up to 60 ms off the beat.
+- End to end: synthesized piano → the real detector, frame by frame → score. This covers Twinkle Twinkle with chord detection and with the single-note estimators, with slow and fast decay, a melody over a held bass note, and the page's demo melody at 60 BPM at both 44.1 and 48 kHz.
+- The line layout and the onset finder.
 
 ## Files
 
 ```
-index.html               UI: tabs, audio input, display, staff, spectrum and piano roll
+index.html               UI: tabs, audio input (microphone, file, demo melody), page layout
 dsp.js                   signal-processing core (pure functions, no DOM)
+score.js                 sheet music core: note tracking, onsets, rounding to the beat, layout (no DOM)
+sheet.js                 live staff and the Sheet music card: recording, drawing the score, demo melody
+freq.js                  the Frequencies card: spectrum graph, removing bands and notes, playback
 editor.js                UI for the Record & edit tab: recording, plots, selection, playback
 spectral.js              spectral editing core: STFT, masks, overlap-add (pure functions, no DOM)
 tests/dsp.test.mjs       automated tests for dsp.js
+tests/score.test.mjs     automated tests for score.js
 tests/spectral.test.mjs  automated tests for spectral.js
 package.json             npm start / npm test
 ```
@@ -262,9 +382,9 @@ package.json             npm start / npm test
 ## Known limitations
 
 - **Octaves:** two notes an octave apart share most of their harmonics, so the upper note is often missed.
-- **Dense or loud chords:** these can produce extra or missing notes. Raising the note threshold makes detection stricter.
+- **Dense or loud chords:** these can produce extra or missing notes.
 - **Window length:** chord mode needs N = 8192 to separate low notes, which adds about 186 ms of delay.
-- **Noise:** room noise and reverb lower accuracy. Use the silence gate, and keep the microphone close to the instrument.
+- **Noise:** room noise and reverb lower accuracy. Keep the microphone close to the instrument.
 
 ## Authors
 

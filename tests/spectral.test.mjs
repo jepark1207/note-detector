@@ -10,8 +10,8 @@ const plain = a => Array.from(a, v => (typeof v === 'object' ? plain(v) : v));
 const read = f => readFileSync(new URL('../' + f, import.meta.url), 'utf8');
 const ctx = vm.createContext({ Math, Float64Array, Float32Array, Array, Set, Number, Infinity, NaN, isFinite, ArrayBuffer, DataView });
 vm.runInContext(read('dsp.js') + '\n' + read('spectral.js') +
-  '\n;globalThis.__s={cutBands,applyBands,stftEdit,fftEdit,stftMagnitude,regionAverage,strongestPeak,encodeWav,demoClip,spectrum,analyseChord,synthTone,m2f};', ctx);
-const { cutBands, applyBands, stftEdit, fftEdit, stftMagnitude, regionAverage, strongestPeak, encodeWav, demoClip, spectrum, analyseChord, synthTone, m2f } = ctx.__s;
+  '\n;globalThis.__s={noteFrame,cutBands,applyBands,stftEdit,fftEdit,stftMagnitude,regionAverage,strongestPeak,encodeWav,demoClip,spectrum,analyseChord,synthTone,m2f};', ctx);
+const { noteFrame, cutBands, applyBands, stftEdit, fftEdit, stftMagnitude, regionAverage, strongestPeak, encodeWav, demoClip, spectrum, analyseChord, synthTone, m2f } = ctx.__s;
 
 const FS = 44100;
 const tone = (f, secs = 2, a = 1) => Float64Array.from({ length: Math.round(secs * FS) }, (_, n) => a * Math.sin(2 * Math.PI * f * n / FS + 0.3));
@@ -71,6 +71,22 @@ test('removing E4 and its harmonics turns a C major chord into C4 + G4', () => {
   const mid = y.subarray(N, 2 * N);
   const got = analyseChord(FS, N, spectrum(mid).mag, { range: [55, 1600], maxN: 4, rel: 0.3 }).map(n => n.m).sort((a, b) => a - b);
   assert.deepEqual(plain(got), [60, 67]);
+});
+
+// E4 and F4 are 19.6 Hz apart. In 4096-sample frames at 48 kHz (11.7 Hz bins) E4's cut reaches F4;
+// noteFrame picks frames long enough that F4 is left as it was.
+test('removing E4 with noteFrame-long frames leaves F4, the next semitone up, untouched', () => {
+  const fs = 48000, sec = 3, t = n => n / fs, x = Float64Array.from({ length: sec * fs }, (_, n) => Math.sin(2 * Math.PI * m2f(64) * t(n)) + Math.sin(2 * Math.PI * m2f(65) * t(n) + 1));
+  // Amplitude at f over the middle second, Hann-weighted so F4 doesn't leak into the E4 reading.
+  const at = (y, f) => { let c = 0, s = 0, W = 0; for (let n = fs; n < 2 * fs; n++) { const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * (n - fs) / fs); W += w; c += w * y[n] * Math.cos(2 * Math.PI * f * t(n)); s += w * y[n] * Math.sin(2 * Math.PI * f * t(n)); } return 2 * Math.hypot(c, s) / W; };
+  const cut = N => stftEdit(x, fs, [{ type: 'note', f0: m2f(64) }], { N, taper: fs / N, harmonics: 10, cents: 30 });
+  const N = noteFrame(fs, m2f(64)), y = cut(N), old = cut(4096);
+  assert.equal(N, 16384);
+  assert.ok(at(y, m2f(64)) < 0.01, `E4 left: ${at(y, m2f(64)).toFixed(3)}`);
+  assert.ok(Math.abs(at(y, m2f(65)) - 1) < 0.02, `F4: ${at(y, m2f(65)).toFixed(3)}`);
+  assert.ok(at(old, m2f(65)) < 0.5, `4096 frames should reach F4: ${at(old, m2f(65)).toFixed(3)}`);
+  assert.equal(noteFrame(fs, 2000), 4096);
+  assert.equal(noteFrame(fs, 30), 65536);
 });
 
 test('note cuts list one band per harmonic below Nyquist', () => {

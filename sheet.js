@@ -10,7 +10,7 @@
 (()=>{
 const BPM=60,W=680,X0=64,XR=14,CW=W-X0-XR,SP=5,GAP=72,STEM=34,MAX_REC=60;   // SP: viewBox units per staff step
 const INK='var(--fg)',LIVE='var(--acc)',MUS='"Bravura","Noto Music","Apple Symbols","Segoe UI Symbol","Noto Sans Symbols 2",serif';
-let R=null,clip=null,items=[],key='',job=0,liveKey=null,writing=false;   // R: the recording in progress; clip: the last one
+let R=null,clip=null,items=[],key='',job=0,liveKey=null,writing=false,starting=false;   // R: the recording in progress; clip: the last one
 let cols=[];   // where each written column is on the sheet, to follow the playback
 
 // ---------- drawing ----------
@@ -111,8 +111,10 @@ async function tapNode(ac,onData){
 // The raw samples come from the audio tap above and the whole recording is kept (up to MAX_REC
 // seconds), for the transcriber now and for filtering afterwards. The transcriber counts frames in
 // samples, so the score doesn't depend on the page's 50 ms timer, which often runs late.
-async function record(){try{await begin();}
- catch(e){R=null;ui();$('err').textContent=`Recording didn't start (${e&&e.message||e}). Reload the page and try again.`;}}
+// While the microphone is starting, the button says so and ignores more presses.
+async function record(){if(starting)return;starting=true;ui();try{await begin();}
+ catch(e){R=null;$('err').textContent=`Recording didn't start (${e&&e.message||e}). Reload the page and try again.`;}
+ finally{starting=false;ui();}}
 async function begin(){freq.stopPlay();stopScore();
  if(!running){await start();if(!running)return;}
  if(!srcNode)return;const fs=actx.sampleRate,r={fs,T:createTranscriber(fs,DET),buf:new Float32Array(8*fs),n:0};
@@ -144,7 +146,7 @@ function rewrite(y,fs){if(!clip)return;const id=++job;stopScore();
   if(n<y.length){setTimeout(chunk,0);return;}
   const events=T.finish();key='';write(events);writing=false;$('sheetWrap').classList.remove('busy');clip.notes=events.length;ui();};
  setTimeout(chunk,0);}
-function ui(){$('sRec').textContent=R?'■ Stop recording':'● Record';
+function ui(){$('sRec').textContent=R?'■ Stop recording':starting?'Starting microphone…':'● Record';$('sRec').disabled=starting&&!R;
  $('sPlay').textContent=P?'■ Stop':'▶ Play sheet music';$('sPlay').disabled=!P&&(!!R||writing||!items.some(i=>i.type==='notes'));
  $('sStat').textContent=R?`Recording · ${(R.n/R.fs).toFixed(1)} s`:clip?`${clip.dur.toFixed(1)} s recorded · ${clip.notes} note${clip.notes===1?'':'s'}`:'';}
 $('sRec').onclick=()=>R?halt():record();

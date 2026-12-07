@@ -85,9 +85,9 @@ input[type=number]{font:inherit;font-size:14px;padding:5px 8px;border-radius:8px
 </main>
 <!-- ?v= makes browsers fetch these again after an update instead of mixing old cached scripts with the
      new page (GitHub Pages lets them keep a copy for 10 minutes). Raise it whenever a .js file changes. -->
-<script src="dsp.js?v=4"></script>
-<script src="spectral.js?v=4"></script>
-<script src="score.js?v=4"></script>
+<script src="dsp.js?v=5"></script>
+<script src="spectral.js?v=5"></script>
+<script src="score.js?v=5"></script>
 <script>
 const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg';
 function mk(s,t,a,txt){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(txt!==undefined)e.textContent=txt;s.appendChild(e);return e;}
@@ -98,16 +98,27 @@ const DET={mode:'chord',N:8192,gate:0.008,range:[55,1600],maxN:4,rel:0.3,stab:tr
 let running=false,timer=null,actx=null,stream=null,srcNode=null,analyser=null,buf=null,fileBuf=null,detect=null;
 function ctx(){if(!actx){const C=window.AudioContext||window.webkitAudioContext;actx=new C();}if(actx.state==='suspended')actx.resume();return actx;}
 function mkAnalyser(){analyser=actx.createAnalyser();analyser.fftSize=16384;analyser.smoothingTimeConstant=0;buf=new Float32Array(analyser.fftSize);}
+// Opening a microphone can take several seconds (Bluetooth headsets switch modes, some computers start
+// the device slowly). If this site already has permission, the page opens it as soon as it loads, so
+// Record starts at once; otherwise the first Record opens it. Stop listening closes it again.
+let micReady=null;
+function openMic(){if(micReady)return micReady;
+ const p=navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}})
+  .then(s=>{const t=s.getAudioTracks()[0];if(t)t.addEventListener('ended',()=>{if(micReady===p)micReady=null;});return s;});
+ micReady=p;p.catch(()=>{if(micReady===p)micReady=null;});return p;}
+function closeMic(){const p=micReady;micReady=null;if(p)p.then(s=>s.getTracks().forEach(t=>t.stop()),()=>{});}
+if(navigator.permissions&&navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)
+ navigator.permissions.query({name:'microphone'}).then(p=>{if(p.state==='granted'&&$('src').value==='mic'&&!running)openMic();},()=>{});
 async function startMic(){
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('err').textContent="This browser can't access the microphone from this page. Open it in Chrome, Edge or Firefox, or serve it from localhost.";return false;}
- try{ctx();stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+ try{ctx();stream=await openMic();
   srcNode=actx.createMediaStreamSource(stream);mkAnalyser();srcNode.connect(analyser);$('err').textContent='';return true;}
  catch(e){$('err').textContent=e&&e.name==='NotAllowedError'?'Microphone access was blocked. Allow it in the browser’s site settings, then try again.':'Could not open the microphone ('+(e&&e.name||'error')+').';return false;}}
 // A file or the demo melody plays through the speakers while it is analysed, and listening stops at its end.
 function startBuffer(b){if(!b){$('err').textContent='Choose an audio file first.';return false;}
  ctx();mkAnalyser();srcNode=actx.createBufferSource();srcNode.buffer=b;srcNode.connect(analyser);analyser.connect(actx.destination);
  srcNode.onended=()=>{if(running)stop();};srcNode.start();$('err').textContent='';return true;}
-function stopAudio(){if(stream){stream.getTracks().forEach(tr=>tr.stop());stream=null;}if(srcNode){try{srcNode.stop&&srcNode.stop();}catch(e){}try{srcNode.disconnect();}catch(e){}srcNode=null;}if(analyser){try{analyser.disconnect();}catch(e){}analyser=null;}}
+function stopAudio(){if(stream){stream.getTracks().forEach(tr=>tr.stop());stream=null;micReady=null;}if(srcNode){try{srcNode.stop&&srcNode.stop();}catch(e){}try{srcNode.disconnect();}catch(e){}srcNode=null;}if(analyser){try{analyser.disconnect();}catch(e){}analyser=null;}}
 // Every 50 ms: the notes in the newest N samples go on the staff, and the recorder catches up.
 function step(){if(!analyser)return;analyser.getFloatTimeDomainData(buf);
  sheet.live(detect(buf.subarray(buf.length-DET.N),actx.sampleRate,DET));sheet.frame();}
@@ -116,11 +127,11 @@ async function start(){const src=$('src').value;
  if(!ok)return;running=true;detect=createFrameDetector();$('run').textContent='■ Stop listening';timer=setInterval(step,50);}
 function stop(){sheet.halt();running=false;clearInterval(timer);stopAudio();$('run').textContent='Start listening';sheet.live([]);}
 $('run').onclick=()=>running?stop():start();
-$('src').onchange=()=>{if(running)stop();$('err').textContent='';$('file').hidden=$('src').value!=='file';};
+$('src').onchange=()=>{if(running)stop();if($('src').value!=='mic')closeMic();$('err').textContent='';$('file').hidden=$('src').value!=='file';};
 $('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{ctx();fileBuf=await actx.decodeAudioData(await f.arrayBuffer());$('err').textContent='';}catch(err){fileBuf=null;$('err').textContent="That file couldn't be decoded. Try WAV or MP3.";}};
 
 </script>
-<script src="sheet.js?v=4"></script>
-<script src="freq.js?v=4"></script>
+<script src="sheet.js?v=5"></script>
+<script src="freq.js?v=5"></script>
 </body>
 </html>

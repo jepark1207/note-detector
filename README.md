@@ -14,6 +14,8 @@ There's nothing to install. Choose one of these:
 
 Press **Start listening** and allow microphone access. To try it without a microphone, choose **Demo melody** (or **Audio file**) as the source.
 
+Starting a microphone can take a few seconds, especially a Bluetooth headset. Once the site has permission, the page opens the microphone as soon as it loads, so **Record** starts at once; until then, the Record button says *Starting microphone…* while it waits. **Stop listening** turns the microphone off.
+
 ## How it works
 
 The page analyses the most recent N = 8192 samples every 50 ms and finds every note in them (a single note is just a chord of one).
